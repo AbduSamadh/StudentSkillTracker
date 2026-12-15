@@ -9,14 +9,14 @@ import { fullName, squadsOfStudent } from "../logic/summary";
 import { earnedEvidence } from "../logic/readiness";
 import { hasMediaConsent } from "../logic/consent";
 import type { Ctx } from "./ctx";
-import { plural, studentHref } from "./ctx";
+import { hidden, plural, shown, studentHref } from "./ctx";
 
 export const listFilters = { q: "", year: "", squad: "", flag: "", inProgramme: "" };
 
 export function matches(c: Ctx, s: Student): boolean {
   const f = listFilters, d = c.data;
   const q = f.q.trim().toLowerCase();
-  if (q && !(`${s.given} ${s.family}`.toLowerCase().includes(q) || s.misId.toLowerCase().includes(q) || (s.nameAr ?? "").includes(f.q.trim()))) return false;
+  if (q && !(shown(c, s).toLowerCase().includes(q) || (!hidden(c, s) && (s.misId.toLowerCase().includes(q) || (s.nameAr ?? "").includes(f.q.trim()))))) return false;
   if (f.year && String(s.year) !== f.year) return false;
   const sqs = squadsOfStudent(d, s.id).map((x) => x.id);
   if (f.squad && !sqs.includes(f.squad)) return false;
@@ -33,23 +33,23 @@ export function studentRows(c: Ctx): Safe {
   const all = scopedStudents(d, c.me).sort((a, b) => (a.family + a.given < b.family + b.given ? -1 : 1));
   const list = all.filter((s) => matches(c, s));
   if (!list.length) return empty("No students match", "Try another name, or clear the filters.");
-  const shown = list.slice(0, 60);
-  return h`<p class="small muted" role="status" aria-live="polite">Showing ${shown.length} of ${all.length}${list.length !== all.length ? ` (${list.length} match)` : ""}</p>
+  const rowsShown = list.slice(0, 60);
+  return h`<p class="small muted" role="status" aria-live="polite">Showing ${rowsShown.length} of ${all.length}${list.length !== all.length ? ` (${list.length} match)` : ""}</p>
     ${table({
       caption: "Students",
       head: [{ label: "Student" }, { label: "Year", num: true }, { label: "Squads" }, { label: "Needs attention" }, { label: "Skills", num: true }],
-      rows: shown.map((s) => {
+      rows: rowsShown.map((s) => {
         const flags = d.flags.filter((x) => x.studentId === s.id && !x.resolvedOn);
         const sqs = squadsOfStudent(d, s.id);
         return [
-          h`<a href="${studentHref(s.id)}"><strong>${fullName(s)}</strong></a><span class="muted small" style="display:block">${s.misId}${s.nameAr ? "" : ""}</span>`,
+          h`<a href="${studentHref(s.id)}"><strong>${shown(c, s)}</strong></a><span class="muted small" style="display:block">${hidden(c, s) ? "No media consent" : s.misId}</span>`,
           s.year,
           sqs.length ? join(sqs.map((q) => h`<span class="tag outline">${q.name}</span>`), " ") : h`<span class="muted small">Not in a squad</span>`,
           flags.length ? join(flags.map((f) => tag(FLAG_LABEL[f.kind], f.kind === "stretch" ? "accent" : "warn", f.kind === "stretch" ? "trend" : "flag")), " ") : h`<span class="muted small">None</span>`,
           earnedEvidence(d.awards, s.id).size,
         ];
       }),
-    })}${list.length > shown.length ? h`<p class="small muted mt-s">Showing the first ${shown.length}. Use the search or filters to narrow the list.</p>` : ""}`;
+    })}${list.length > rowsShown.length ? h`<p class="small muted mt-s">Showing the first ${rowsShown.length}. Use the search or filters to narrow the list.</p>` : ""}`;
 }
 
 export function studentsView(c: Ctx): Safe {

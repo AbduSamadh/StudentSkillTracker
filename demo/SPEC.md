@@ -48,9 +48,11 @@ The page is published with the Artifact tool. These are hard rules:
   `<meta name="claude:search" content="...">` (2–4 plain sentences on what the page is and does, under
   600 characters), then `<meta name="claude:viewport-fit-sides" content="cover">`. The published wrapper adds
   doctype, charset and viewport, so the source file starts at `<title>`.
-- Stylesheets only from `fonts.googleapis.com`. Scripts only from `cdnjs.cloudflare.com`, pinned to an exact
-  version: the only external scripts allowed are jsPDF `2.5.1` and jspdf-autotable `3.8.2`, loaded lazily
-  the first time someone asks for a PDF, with a visible "Preparing PDF…" state. Everything else is bundled.
+- Stylesheets only from `fonts.googleapis.com`. No external scripts at all: jsPDF `2.5.1` and
+  jspdf-autotable `3.8.2` come from npm (exact pins) and are bundled into the single file, with jsPDF's
+  optional `html2canvas`, `dompurify` and `canvg` imports stubbed out (we never call `doc.html()`).
+  (Changed in phase 4: a CDN script cannot be checked from the build container, and a page shown to
+  others should not depend on a network call at the moment someone clicks PDF.) Everything is bundled.
 - The sandbox ignores `alert`, `confirm`, `prompt`, `window.print()`, `<a download>` and `window.open`.
   Build confirmations into the page (dialogs). Never call those APIs inside claude.ai.
 - **Downloads** go through the platform: `const dl = await window.claude?.use?.("downloads")`, then

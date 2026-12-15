@@ -26,9 +26,9 @@ export function approveView(c: Ctx): Safe {
     const lv = (f.lvl[a.id] ?? a.level) as Level;
     const st = student(a.studentId);
     return h`<li class="edge d-${skill(a.skillCode).domain}" style="flex-wrap:wrap">
-      <button type="button" class="tap" style="width:auto;min-height:44px;flex:none" data-act="ap-tap" data-id="${a.id}" data-fid="ap-${a.id}" aria-pressed="${sel.has(a.id)}" aria-label="Select ${fullName(st)}, ${skill(a.skillCode).parentEn}"><span class="box">${sel.has(a.id) ? icon("check", 14) : ""}</span></button>
-      <div class="li-main" style="min-width:min(100%,240px)"><strong><a href="${studentHref(st.id)}">${fullName(st)}</a>: ${skill(a.skillCode).parentEn}</strong>
-        <span class="li-sub">${a.source === "self" ? tag("The student assessed themselves", "warn", "pencil") : tag(`From rubric: ${a.criterion?.replace("_", " ")}`, "accent", "medal")} ${fmtDate(a.on)}${a.note ? ` · “${a.note}”` : ""}</span></div>
+      <button type="button" class="tap" style="width:auto;min-height:44px;flex:none" data-act="ap-tap" data-id="${a.id}" data-fid="ap-${a.id}" aria-pressed="${sel.has(a.id)}" aria-label="Select ${fullName(st)}, ${skill(a.skillCode).name}"><span class="box">${sel.has(a.id) ? icon("check", 14) : ""}</span></button>
+      <div class="li-main" style="min-width:min(100%,240px)"><strong><a href="${studentHref(st.id)}">${fullName(st)}</a>: ${skill(a.skillCode).name}</strong>
+        <span class="li-sub">${a.source === "self" ? tag("From student", "warn", "pencil") : tag(`From rubric: ${a.criterion?.replace("_", " ")}`, "accent", "medal")} ${fmtDate(a.on)}${a.note ? ` · “${a.note}”` : ""}</span></div>
       <div class="field" style="width:170px"><label for="lv-${a.id}" class="small">Level to approve</label><select id="lv-${a.id}" data-input="aplevel" data-id="${a.id}" data-fid="lv-${a.id}">${[1, 2, 3, 4].map((l) => raw(`<option value="${l}"${l === lv ? " selected" : ""}>${l}: ${["", "Emerging", "Developing", "Secure", "Advanced"][l]}</option>`))}</select></div></li>`;
   };
   const self = list.filter((a) => a.source === "self"), rub = list.filter((a) => a.source !== "self");

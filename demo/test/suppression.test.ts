@@ -58,7 +58,9 @@ test("rule 7: a student without media consent is replaced by a stable alias", ()
   const nm = new Namer(data);
   assert.equal(nm.name("st-hamda"), "Hamda Al Falasi");
   const a = nm.name("st-yousef");
-  assert.equal(a, "Student A (no media consent)");
+  assert.match(a, /^Student [0-9A-F]{4} \(no media consent\)$/);
+  assert.equal(a, nm.name("st-yousef"));
+  assert.equal(new Namer(data).name("st-yousef"), a, "the alias is the same in every document");
   assert.equal(nm.name("st-yousef"), a, "same alias within one document");
   assert.equal(nm.pseudonymised(), true);
 });
@@ -73,7 +75,7 @@ test("rule 7: no generated text names a student without media consent", () => {
   const lines = evaluateFlags(data, DEMO_TODAY).map((f) => `${nm.name(f.studentId)}: ${f.rule}. ${factsLine(f)}`);
   const text = lines.join("\n");
   assert.deepEqual(findLeaks(data, text), []);
-  assert.ok(text.includes("Student A (no media consent)"));
+  assert.ok(/Student [0-9A-F]{4} \(no media consent\)/.test(text));
   assert.ok(text.includes("Aarav"), "students with consent are named");
   // free text that slipped a real name in is cleaned by redact()
   const dirty = `Note about ${fullName(data.students.find((s) => s.id === "st-yousef")!)} and ${fullName(data.students.find((s) => s.id === "st-hamda")!)}.`;

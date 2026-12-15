@@ -127,44 +127,105 @@ export type { AttendanceStatus, Level };
 import { renderTemplate } from "./render";
 import type { Message } from "../types";
 export const NEGATIVE_TYPES = new Set(["attendance_concern", "non_selection", "behaviour_note"]);
-export const MESSAGE_TYPES: { type: string; label: string; help: string }[] = [
-  { type: "selection_notice", label: "Selection notice", help: "Tell families their child has been picked for a team." },
-  { type: "logistics", label: "Logistics", help: "Times, places and what to bring for an event." },
-  { type: "consent_request", label: "Consent request", help: "Ask families for consent, for example to travel." },
-  { type: "result_notification", label: "Result notification", help: "Share how a team did at a competition." },
-  { type: "celebration", label: "Celebration", help: "Celebrate an achievement." },
-  { type: "attendance_concern", label: "Attendance concern", help: "A concern about attendance. Prepared here, sent personally." },
-  { type: "non_selection", label: "Non-selection", help: "A child was not picked. Prepared here, sent personally." },
+export interface MessageKind { id: string; type: string; label: string; help: string; needsEdition?: boolean }
+/** What the teacher picks. "Event reminder" and "Kit list" both use the logistics template. */
+export const MESSAGE_TYPES: MessageKind[] = [
+  { id: "logistics", type: "logistics", label: "Event reminder", help: "Times, places and what to bring for an event.", needsEdition: true },
+  { id: "kit_list", type: "logistics", label: "Kit list", help: "What to bring to an event. Uses the event arrangements wording.", needsEdition: true },
+  { id: "result_notification", type: "result_notification", label: "Results", help: "Share how a team did at a competition.", needsEdition: true },
+  { id: "consent_request", type: "consent_request", label: "Consent request", help: "Ask families for consent, for example to travel.", needsEdition: true },
+  { id: "progress_report", type: "progress_report", label: "Progress note", help: "The half-term update. Only notes a teacher has approved are included." },
+  { id: "selection_notice", type: "selection_notice", label: "Selection notice", help: "Tell families their child has been picked for a team." },
+  { id: "celebration", type: "celebration", label: "Celebration", help: "Celebrate an achievement." },
+  { id: "attendance_concern", type: "attendance_concern", label: "Attendance concern", help: "A concern about attendance. Prepared here, sent personally." },
+  { id: "non_selection", type: "non_selection", label: "Non-selection", help: "A child was not picked. Prepared here, sent personally." },
 ];
-export interface MessageInput { type: string; squadIds: string[]; studentIds: string[]; editionId?: string; variables: Record<string, string> }
-const TPL_KEY: Record<string, string> = { logistics: "event_logistics" };
-export function renderFor(s: State, m: Pick<Message, "type" | "editionId" | "variables" | "squadIds">, studentIds: string[], guardianId: string) {
+export interface MessageInput { type: string; squadIds: string[]; studentIds: string[]; editionId?: string; variables: Record<string, string>; title?: string; audience?: string }
+const TPL_KEY: Record<string, string> = { logistics: "event_logistics", emergency: "emergency_notice" };
+const TONE = /\b(concern(ed|s)?|missed|behind|not ready|worried|worrying|poor(ly)?|failing|failed|disappoint\w*|falling|struggl\w*|unacceptable|warning)\b/i;
+/** A message about one child that reads as bad news is not sent by the platform (rule 9). */
+export const hasNegativeTone = (text: string) => TONE.test(text);
+
+export function renderFor(s: State, m: Pick<Message, "type" | "editionId" | "variables" | "squadIds">, studentIds: string[], guardianId: string, forceLang?: "en" | "ar") {
   const d = s.data;
-  const t = d.templates.find((x) => x.key === (TPL_KEY[m.type] ?? m.type) && x.status === "approved")!;
+  const key = TPL_KEY[m.type] ?? m.type;
+  const t = d.templates.filter((x) => x.key === key && x.status === "approved").sort((a, b) => b.version - a.version)[0];
   const g = d.guardians.find((x) => x.id === guardianId)!;
+  const lang = forceLang ?? g.lang;
   const studs = studentIds.map((i) => d.students.find((x) => x.id === i)!).filter((x) => x.guardianIds.includes(guardianId));
   const ed = d.editions.find((e) => e.id === m.editionId);
   const sq = d.squads.find((x) => x.id === m.squadIds[0]);
-  const vars = { guardian_name: g.name, child_name: studs[0]?.given ?? "", child_names: studs.map((x) => x.given).join(" and "), school_name: d.school.name, portal_link: "https://falconheights.example/family", squad_name: sq?.name ?? "", edition_name: ed?.name ?? "", event_date: ed ? ed.startsOn : "", venue: ed?.venue ?? "", ...m.variables };
-  return { lang: g.lang, subject: renderTemplate(g.lang === "ar" ? t.subjectAr : t.subjectEn, vars), body: renderTemplate(g.lang === "ar" ? t.bodyAr : t.bodyEn, vars), guardian: g };
+  const notes = d.notes.filter((n) => n.status === "approved" && studs.some((x) => x.id === n.studentId));
+  const summary = notes.length ? notes.map((n) => (lang === "ar" ? n.textAr : n.textEn)).join("\n\n") : lang === "ar" ? "لا توجد ملاحظات معتمدة بعد." : "No approved notes yet.";
+  const vars = { guardian_name: g.name, child_name: studs[0]?.given ?? "", child_names: studs.map((x) => x.given).join(lang === "ar" ? " و" : " and "), school_name: lang === "ar" ? d.school.nameAr : d.school.name, portal_link: "https://falconheights.example/family", squad_name: sq?.name ?? "", edition_name: ed?.name ?? "", event_date: ed ? ed.startsOn : "", venue: ed?.venue ?? "", progress_summary: summary, ...m.variables };
+  const extra = m.variables.note_extra ? `\n\n${m.variables.note_extra}` : "";
+  return { lang, subject: renderTemplate(lang === "ar" ? t.subjectAr : t.subjectEn, vars), body: renderTemplate(lang === "ar" ? t.bodyAr : t.bodyEn, vars) + extra, guardian: g };
 }
 export function audience(s: State, studentIds: string[]): { guardianId: string; studentIds: string[] }[] {
   const by = new Map<string, string[]>();
   for (const sid of studentIds) for (const gid of s.data.students.find((x) => x.id === sid)!.guardianIds) by.set(gid, [...(by.get(gid) ?? []), sid]);
   return [...by.entries()].map(([guardianId, ids]) => ({ guardianId, studentIds: ids }));
 }
-/** Teachers can only draft. Negative types never go out through the platform: they become personal handoffs. */
+export interface AudienceSpec { kind: "squad" | "year" | "event" | "family"; squadIds: string[]; year?: number; editionId?: string; studentId?: string }
+/** Who a message is for: a squad, a year group, an event's squads, or a single family (via one child). */
+export function resolveAudience(s: State, a: AudienceSpec, allowed?: Set<string>): { studentIds: string[]; label: string } {
+  const d = s.data;
+  let ids: string[] = [], label = "";
+  const cur = d.seasons[d.seasons.length - 1].id;
+  if (a.kind === "squad") { ids = d.memberships.filter((m) => a.squadIds.includes(m.squadId) && m.status === "active").map((m) => m.studentId); label = a.squadIds.map((i) => d.squads.find((q) => q.id === i)?.name).join(", "); }
+  else if (a.kind === "year") { ids = d.students.filter((x) => x.status === "active" && x.year === a.year && d.memberships.some((m) => m.studentId === x.id && m.status === "active" && d.squads.find((q) => q.id === m.squadId)?.seasonId === cur)).map((x) => x.id); label = `Year ${a.year} students in the programme`; }
+  else if (a.kind === "event") { const sqs = d.targets.filter((t) => t.editionId === a.editionId).map((t) => t.squadId); ids = d.memberships.filter((m) => sqs.includes(m.squadId) && m.status === "active").map((m) => m.studentId); label = `Squads entered in ${d.editions.find((e) => e.id === a.editionId)?.name ?? "the event"}`; }
+  else { const st = d.students.find((x) => x.id === a.studentId); if (st) { ids = [st.id]; label = `The family of ${st.given} ${st.family}`; } }
+  ids = [...new Set(ids)].filter((i) => !allowed || allowed.has(i));
+  return { studentIds: ids, label };
+}
+/** Teachers can only draft. Negative types, and bad news about one child, never go out through the platform: they become personal handoffs. */
 export function createMessage(s: State, actor: Person, i: MessageInput, at: string): Message {
-  const negative = NEGATIVE_TYPES.has(i.type);
-  const label = MESSAGE_TYPES.find((x) => x.type === i.type)?.label ?? i.type;
+  const free = Object.values(i.variables).join(" ");
+  const toneNegative = i.studentIds.length === 1 && hasNegativeTone(free);
+  const negative = NEGATIVE_TYPES.has(i.type) || toneNegative;
+  const kind = MESSAGE_TYPES.find((x) => x.type === i.type);
+  const label = i.title ?? kind?.label ?? i.type;
   const ed = s.data.editions.find((e) => e.id === i.editionId);
   const sq = s.data.squads.find((x) => x.id === i.squadIds[0]);
   const stu = i.studentIds.length === 1 ? s.data.students.find((x) => x.id === i.studentIds[0]) : undefined;
-  const m: Message = { id: id(s, "m"), type: i.type, title: negative && stu ? `${label}: ${stu.given} ${stu.family}${sq ? `, ${sq.name}` : ""}` : `${label}: ${ed?.name ?? sq?.name ?? ""}`, status: negative ? "manual_handoff" : "draft", createdBy: actor.id, createdOn: at, editionId: i.editionId, squadIds: i.squadIds, studentIds: i.studentIds, variables: i.variables, reason: negative ? "Prepared here, to be sent personally. The platform never sends this kind of message." : undefined };
+  const m: Message = { id: id(s, "m"), type: i.type, title: negative && stu ? `${label}: ${stu.given} ${stu.family}${sq ? `, ${sq.name}` : ""}` : `${label}: ${ed?.name ?? sq?.name ?? i.audience ?? ""}`, status: negative ? "manual_handoff" : "draft", createdBy: actor.id, createdOn: at, editionId: i.editionId, squadIds: i.squadIds, studentIds: i.studentIds, variables: i.variables, audience: i.audience, reason: negative ? (toneNegative && !NEGATIVE_TYPES.has(i.type) ? "The wording reads as bad news about one student, so it is prepared for personal sending. The platform never sends this kind of message." : "Prepared here, to be sent personally. The platform never sends this kind of message.") : undefined };
   s.data.messages.push(m);
   if (negative) for (const a of audience(s, i.studentIds).slice(0, 1)) {
-    const r = renderFor(s, m, a.studentIds, a.guardianId);
+    const r = renderFor(s, { ...m, type: NEGATIVE_TYPES.has(i.type) ? i.type : "attendance_concern" }, a.studentIds, a.guardianId);
     s.data.deliveries.push({ id: id(s, "dl"), messageId: m.id, guardianId: a.guardianId, studentIds: a.studentIds, lang: r.lang, planned: r.guardian.channel, attempts: [], status: "pending", subject: r.subject, body: r.body });
   }
   return m;
+}
+export function previewMessage(s: State, actor: Person, messageId: string, at: string) {
+  const m = s.data.messages.find((x) => x.id === messageId);
+  if (m) { m.previewedAt = at; pushActivity(s, at, actor, "Previewed a message with the real families", m.title); }
+}
+
+// ---------------------------------------------------------------- consent changes made by a parent
+export function setMediaConsent(s: State, actor: Person, studentId: string, on: boolean, at: string): void {
+  const st = s.data.students.find((x) => x.id === studentId)!;
+  if (!on) {
+    const cur = s.data.consents.filter((c) => c.studentId === studentId && c.purpose === "media").sort((a, b) => (a.decidedOn < b.decidedOn ? 1 : -1))[0];
+    if (cur && !cur.withdrawnOn) cur.withdrawnOn = at;
+    pushActivity(s, at, actor, "Withdrew photo and video consent", `${st.given} ${st.family}`, "From now on the child is shown under an alias to leaders and in every generated report and file");
+  } else {
+    s.data.consents.push({ id: id(s, "cn"), studentId, purpose: "media", decision: "granted", decidedOn: at, method: "parent_portal", version: 1, by: actor.name });
+    pushActivity(s, at, actor, "Gave photo and video consent", `${st.given} ${st.family}`, `Form version 1, given by ${actor.name}`);
+  }
+}
+export function decideTravel(s: State, actor: Person, requestId: string, yes: boolean, at: string): void {
+  const req = s.data.consentRequests.find((x) => x.id === requestId)!;
+  const st = s.data.students.find((x) => x.id === req.studentId)!;
+  req.status = yes ? "granted" : "declined";
+  s.data.consents.push({ id: id(s, "cn"), studentId: st.id, guardianId: req.guardianId, purpose: "travel", editionId: req.editionId, decision: yes ? "granted" : "declined", decidedOn: at, method: "parent_portal", version: 1, by: actor.name });
+  pushActivity(s, at, actor, yes ? "Gave travel consent" : "Declined travel consent", `${st.given} ${st.family}`, s.data.editions.find((e) => e.id === req.editionId)?.name);
+}
+export function approveTemplate(s: State, actor: Person, templateId: string, at: string): boolean {
+  const t = s.data.templates.find((x) => x.id === templateId);
+  if (!t || t.status !== "draft") return false;
+  for (const o of s.data.templates) if (o.key === t.key && o.status === "approved") o.status = "retired";
+  t.status = "approved"; t.approvedBy = actor.id;
+  pushActivity(s, at, actor, "Approved a template version", `${t.key.replace(/_/g, " ")}, version ${t.version}`);
+  return true;
 }

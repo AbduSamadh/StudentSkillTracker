@@ -12,7 +12,7 @@ import { competitionOf, editionById, fullName, squadsOfStudent } from "../logic/
 import { currentEditions } from "../logic/flags";
 import { fmtDate, fmtRange, relDays } from "../logic/dates";
 import type { Ctx } from "./ctx";
-import { plural } from "./ctx";
+import { hidden, plural, shown } from "./ctx";
 
 export type Tab = "skills" | "readiness" | "next" | "history" | "goals" | "consent";
 export const TABS: { id: Tab; label: string; icon: Parameters<typeof icon>[0] }[] = [
@@ -36,10 +36,10 @@ function header(c: Ctx, s: Student): Safe {
   const sqs = squadsOfStudent(d, s.id);
   const media = hasConsent(d, s, "media");
   return h`<header class="page-head profile-head">
-    ${avatar(fullName(s), { lg: true })}
+    ${avatar(shown(c, s), { lg: true, alias: hidden(c, s) })}
     <div class="grow"><p class="eyebrow">Student record</p>
-      <h1>${fullName(s)}</h1>
-      <p class="muted">${s.nameAr ? raw(`<span lang="ar" dir="rtl">${esc(s.nameAr)}</span> · `) : ""}Year ${s.year} · House ${s.house} · School ID ${s.misId}${sqs.length ? " · " + sqs.map((q) => q.name).join(", ") : " · Not in a squad"}</p>
+      <h1>${shown(c, s)}</h1>
+      <p class="muted">${s.nameAr && !hidden(c, s) ? raw(`<span lang="ar" dir="rtl">${esc(s.nameAr)}</span> · `) : ""}Year ${s.year}${hidden(c, s) ? "" : ` · House ${s.house} · School ID ${s.misId}`}${sqs.length ? " · " + sqs.map((q) => q.name).join(", ") : " · Not in a squad"}</p>
       <div class="row mt-s">${flags.map((f) => tag(FLAG_LABEL[f.kind], f.kind === "stretch" ? "accent" : "warn", f.kind === "stretch" ? "trend" : "flag"))}
         ${media ? tag("Media consent given", "ok", "camera") : tag("No media consent: shown under an alias in reports", "warn", "eyeOff")}</div>
     </div></header>`;
@@ -60,7 +60,7 @@ function skillsTab(c: Ctx, s: Student): Safe {
   const by = new Map<string, [string, ReturnType<typeof earnedEvidence> extends Map<string, infer V> ? V : never][]>();
   for (const [code, e] of ev) { const dom = skill(code).domain; by.set(dom, [...(by.get(dom) ?? []), [code, e]]); }
   return h`
-    ${proposed.length ? notice("warn", `${plural(proposed.length, "skill")} waiting for a teacher's approval`, h`<p>${proposed.map((a) => `${skill(a.skillCode).parentEn} (${LEVEL_NAMES[a.level].toLowerCase()}, ${a.source === "self" ? "self-assessment" : a.source === "rubric" ? "rubric suggestion" : "suggested"})`).slice(0, 3).join("; ")}${proposed.length > 3 ? ` and ${proposed.length - 3} more` : ""}. These do not count towards readiness until approved.</p>`) : ""}
+    ${proposed.length ? notice("warn", `${plural(proposed.length, "skill")} waiting for a teacher's approval`, h`<p>${proposed.map((a) => `${skill(a.skillCode).name} (${LEVEL_NAMES[a.level].toLowerCase()}, ${a.source === "self" ? "self-assessment" : a.source === "rubric" ? "rubric suggestion" : "suggested"})`).slice(0, 3).join("; ")}${proposed.length > 3 ? ` and ${proposed.length - 3} more` : ""}. These do not count towards readiness until approved.</p>`) : ""}
     <p class="muted mt-s">Skills earned with verified evidence: <strong>${ev.size}</strong> across ${by.size} subjects. Only verified, non-revoked awards count; the highest level wins.</p>
     ${DOMAIN_ORDER.filter((dom) => by.has(dom)).map((dom) => {
       const rows = by.get(dom)!.sort((a, b) => b[1].level - a[1].level || (a[0] < b[0] ? -1 : 1));

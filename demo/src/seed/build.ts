@@ -17,7 +17,7 @@ import { loadTaxonomy } from "./taxonomy";
 import { TEMPLATES } from "./reference";
 import { ARAB_BOYS, ARAB_FAMILIES, ARAB_GIRLS, FAMILIES, OTHER_BOYS, OTHER_FAMILIES, OTHER_GIRLS, arName } from "./names";
 
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
 const SCHOOL = { name: "Falcon Heights Academy (demo)", nameAr: "أكاديمية فالكون هايتس (تجريبية)", code: "demo" };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,6 +46,7 @@ export const PERSONAS: Person[] = [
   { id: "p-mariam", name: "Dr Mariam Al Suwaidi", nameAr: "د. مريم السويدي", role: "leader", roleLabel: "School leader", lang: "en", blurb: "Sees the six numbers, approves spend and runs reports." },
   { id: "p-falasi", name: "Mariam Al Falasi", nameAr: "مريم الفلاسي", role: "parent", roleLabel: "Parent", guardianId: "g-falasi", lang: "ar", blurb: "Parent of Hamda (Year 9) and Saeed (Year 6). Arabic by default." },
   { id: "p-aarav", name: "Aarav Sharma", role: "student", roleLabel: "Student, Year 10", studentId: "st-aarav", lang: "en", blurb: "Student portal." },
+  { id: "p-garcia", name: "Carmen Garcia", nameAr: "كارمن غارسيا", role: "parent", roleLabel: "Parent", guardianId: "g-garcia", lang: "en", blurb: "Parent of Leen (Year 8). Leen's own portal is closed; the parent portal is open." },
   { id: "p-leen", name: "Leen Garcia", nameAr: "لين غارسيا", role: "student", roleLabel: "Student, Year 8", studentId: "st-leen", lang: "en", blurb: "The student portal is closed until Year 9." },
 ];
 
@@ -196,7 +197,7 @@ export function buildSeed(): State {
   const noMedia = new Set(["st-yousef"]);
   for (const s of students) {
     const yes = !noMedia.has(s.id) && (["st-hamda", "st-aarav", "st-saeed"].includes(s.id) || rng.chance(0.85));
-    if (yes) consents.push({ id: nid("cn"), studentId: s.id, purpose: "media", decision: "granted", decidedOn: decided, method: "mis_import" });
+    if (yes) consents.push({ id: nid("cn"), studentId: s.id, purpose: "media", decision: "granted", decidedOn: decided, method: "mis_import", version: 1, by: "School (MIS import)" });
     if (s.year + 5 < 13) consents.push({ id: nid("cn"), studentId: s.id, purpose: "data_processing", decision: "granted", decidedOn: decided, method: "paper" });
   }
 
@@ -433,7 +434,8 @@ export function buildSeed(): State {
     const g = guardians.find((x) => x.id === gid)!;
     const t = tplBy(tplKey);
     const v = { guardian_name: g.name, child_name: studs[0].given, child_names: studs.map((s) => s.given).join(" and "), school_name: school, portal_link: portal, ...vars };
-    const d: Delivery = { id: nid("dl"), messageId: msgId, guardianId: gid, studentIds: studs.map((s) => s.id), lang: g.lang, planned: g.channel, attempts: [], status: "pending", subject: renderTemplate(g.lang === "ar" ? t.subjectAr : t.subjectEn, v), body: renderTemplate(g.lang === "ar" ? t.bodyAr : t.bodyEn, v), ...o };
+    const other = g.lang === "ar" ? "en" : "ar";
+    const d: Delivery = { id: nid("dl"), messageId: msgId, guardianId: gid, studentIds: studs.map((s) => s.id), lang: g.lang, planned: g.channel, attempts: [], status: "pending", subject: renderTemplate(g.lang === "ar" ? t.subjectAr : t.subjectEn, v), body: renderTemplate(g.lang === "ar" ? t.bodyAr : t.bodyEn, v), subjectAlt: renderTemplate(other === "ar" ? t.subjectAr : t.subjectEn, v), bodyAlt: renderTemplate(other === "ar" ? t.bodyAr : t.bodyEn, v), ...o };
     deliveries.push(d);
     return d;
   };
@@ -475,6 +477,21 @@ export function buildSeed(): State {
     const unread = gid === "g-falasi";
     mkDelivery(m5.id, gid, studs, "result_notification", vars, { used: g.channel === "in_app" ? "email" : g.channel, attempts: [g.channel === "in_app" ? "email" : g.channel], status: unread ? "delivered" : rng.chance(0.6) ? "read" : "delivered", sentAt: iso(D(-3), "08:11"), deliveredAt: iso(D(-3), "08:11"), openedAt: unread ? undefined : iso(D(-3), "17:45") });
   }
+  // M6 and M7: two more recent messages to one Robotics A family, so it has hit the weekly cap of three (beat 10, A1)
+  const capRow = m2g.find(([gid]) => gid !== "g-falasi")!;
+  const capG = capRow[0];
+  for (const [mid, title, days] of [["m6", "Reminder: kit return after the scrimmage", -1], ["m7", "Logistics: scrimmage arrangements", -5]] as const) {
+    messages.push({ id: mid, type: "logistics", title, status: "completed", createdBy: "p-sara", createdOn: iso(D(days - 1), "15:00"), squadIds: ["sq-roboA"], studentIds: capRow[1].map((s) => s.id), variables: { meet_time: "07:30", pickup_time: "16:30", kit_list: "School PE kit" }, releasedBy: "p-omar", releasedOn: iso(D(days), "08:10") });
+    mkDelivery(mid, capG, capRow[1], "event_logistics", { edition_name: editions[3].name, event_date: fmtDate(editions[3].startsOn), venue: editions[3].venue, meet_time: "07:30", pickup_time: "16:30", kit_list: "School PE kit" }, { used: "email", attempts: ["email"], status: "read", sentAt: iso(D(days), "08:11"), deliveredAt: iso(D(days), "08:11"), openedAt: iso(D(days), "12:00") });
+  }
+  // a Robotics B family with no contact on file, and one that has stopped logistics messages (A1 preview)
+  const b = [...guardiansOf(members["sq-roboB"]).entries()].filter(([gid]) => gid !== "g-falasi");
+  const noContact = guardians.find((g) => g.id === b[1][0])!;
+  noContact.email = ""; noContact.phone = ""; noContact.whatsapp = undefined; noContact.channel = "email";
+  const ndl = deliveries.find((x) => x.messageId === "m5" && x.guardianId === noContact.id);
+  if (ndl) { ndl.status = "no_contact"; ndl.used = undefined; ndl.attempts = []; ndl.sentAt = ndl.deliveredAt = ndl.openedAt = undefined; ndl.error = "No contact on file."; }
+  guardians.find((g) => g.id === b[2][0])!.optOuts.push("logistics");
+  for (const g of guardians) if (["g-falasi", "g-priya", "g-garcia"].includes(g.id)) g.portal = true;
   // M3: Sara's logistics draft for the qualifier, waiting for an approver (scenario A1)
   const m3: Message = { id: "m3", type: "logistics", title: `Logistics: ${editions[4].name}`, status: "draft", createdBy: "p-sara", createdOn: iso(D(-1), "15:45"), editionId: "e-grc-cur", squadIds: ["sq-roboA", "sq-roboB"], studentIds: [...members["sq-roboA"], ...members["sq-roboB"]].map((s) => s.id), variables: { meet_time: "06:45", pickup_time: "17:30", kit_list: "Lunch, water, school PE kit, closed shoes" } };
   messages.push(m3);

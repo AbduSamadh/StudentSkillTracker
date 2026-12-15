@@ -48,7 +48,18 @@ export function mediaConsentedIds(data: Dataset): Set<string> {
 
 export const fullName = (s: Pick<Student, "given" | "family">) => `${s.given} ${s.family}`;
 
-/** Gives students without media consent a stable alias ("Student A") within one document. */
+/** A stable alias for one child ("Student 7F3A"): the same everywhere, and not reversible from the screen. */
+export function aliasOf(studentId: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of `falcon:${studentId}`) { h ^= ch.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `Student ${(h & 0xffff).toString(16).toUpperCase().padStart(4, "0")}`;
+}
+/** What a viewer sees for a student: leaders see the alias when the child has no media consent. */
+export function shownName(data: Dataset, viewerRole: string, s: Student): string {
+  return viewerRole === "leader" && !hasMediaConsent(data, s) ? aliasOf(s.id) : fullName(s);
+}
+
+/** Gives students without media consent their stable alias in a generated document. */
 export class Namer {
   private aliases = new Map<string, string>();
   constructor(private data: Dataset, private consented: Set<string> = mediaConsentedIds(data)) {}
@@ -58,15 +69,14 @@ export class Namer {
     if (this.consented.has(studentId)) return fullName(s);
     let a = this.aliases.get(studentId);
     if (!a) {
-      const n = this.aliases.size;
-      a = `Student ${String.fromCharCode(65 + (n % 26))}${n >= 26 ? Math.floor(n / 26) : ""} (no media consent)`;
+      a = `${aliasOf(studentId)} (no media consent)`;
       this.aliases.set(studentId, a);
     }
     return a;
   }
   first(studentId: string): string {
     const s = this.data.students.find((x) => x.id === studentId);
-    return s && this.consented.has(studentId) ? s.given : this.name(studentId).replace(" (no media consent)", "");
+    return s && this.consented.has(studentId) ? s.given : aliasOf(studentId);
   }
   pseudonymised(): boolean {
     return this.aliases.size > 0;

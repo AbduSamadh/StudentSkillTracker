@@ -10,6 +10,7 @@ import { competitionOf, editionById, squadsOfStudent } from "../logic/summary";
 import { t } from "../ui/i18n";
 import { fmtDate, fmtDateAr } from "../logic/dates";
 import { displayName } from "./ctx";
+import { Namer } from "../logic/consent";
 
 // ------------------------------------------------------------------------------------------ placeholders for later builds
 const PLACE: Record<string, { title: string; blurb: string; icon: IconName; phase: number; scenarios: string[] }> = {
@@ -49,10 +50,12 @@ export function placeholder(c: Ctx, route: string): Safe {
 export const logFilters = { q: "", who: "" };
 export function activityRows(c: Ctx): Safe {
   const f = logFilters;
+  const nm = new Namer(c.data);
+  const red = (t: string) => (c.me.role === "leader" ? nm.redact(t) : t);
   const q = f.q.trim().toLowerCase();
-  const rows = [...c.state.activity].reverse().filter((a) => (!f.who || a.actorId === f.who) && (!q || `${a.action} ${a.subject} ${a.detail ?? ""} ${a.actorName}`.toLowerCase().includes(q)));
+  const rows = [...c.state.activity].reverse().filter((a) => (!f.who || a.actorId === f.who) && (!q || `${a.action} ${red(a.subject)} ${red(a.detail ?? "")} ${a.actorName}`.toLowerCase().includes(q)));
   if (!rows.length) return empty("No entries match", "Try another word, or choose everyone.");
-  return h`<p class="small muted" role="status" aria-live="polite">Showing ${Math.min(rows.length, 80)} of ${rows.length} entries, newest first.</p>${table({ caption: "Activity log", head: [{ label: "When" }, { label: "Who" }, { label: "What" }, { label: "About" }], rows: rows.slice(0, 80).map((a) => [fmtDateTime(a.at), a.actorName, a.action, h`${a.subject}${a.detail ? h`<span class="muted small" style="display:block">${a.detail}</span>` : ""}`]) })}`;
+  return h`<p class="small muted" role="status" aria-live="polite">Showing ${Math.min(rows.length, 80)} of ${rows.length} entries, newest first.</p>${table({ caption: "Activity log", head: [{ label: "When" }, { label: "Who" }, { label: "What" }, { label: "About" }], rows: rows.slice(0, 80).map((a) => [fmtDateTime(a.at), a.actorName, a.action, h`${red(a.subject)}${a.detail ? h`<span class="muted small" style="display:block">${red(a.detail)}</span>` : ""}`]) })}`;
 }
 export function activityView(c: Ctx): Safe {
   const people = c.data.people.filter((p) => p.role !== "parent" && p.role !== "student" || true);

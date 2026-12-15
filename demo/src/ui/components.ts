@@ -35,6 +35,10 @@ export function kpi(o: { icon: IconName; label: string; value: Safe | string; su
   return o.href ? raw(`<a class="${cls}" href="${esc(o.href)}">${inner}</a>`) : raw(`<div class="${cls} lift">${inner}</div>`);
 }
 
+/** A skill named the same way everywhere in staff screens: the taxonomy name, short, with the code small after it. */
+export const shortName = (n: string, max = 44) => (n.length <= max ? n : n.slice(0, n.lastIndexOf(" ", max)).replace(/[ ,;:]+$/, "") + "…");
+export const skillLabel = (k: { name: string; code: string }, extra = "") => h`<span title="${k.name} (${k.code})">${shortName(k.name)}${extra ? ` · ${extra}` : ""}</span> <span class="faint-code">${k.code}</span>`;
+
 export const tag = (text: string, kind: "ok" | "warn" | "bad" | "accent" | "spark" | "outline" | "" = "", ic?: IconName) => h`<span class="tag ${kind}">${ic ? icon(ic, 13) : ""}${text}</span>`;
 export const notice = (kind: "ok" | "warn" | "bad" | "info" | "", title: string, body?: Safe | string, ic?: IconName) =>
   h`<div class="notice ${kind}" ${kind === "bad" ? raw('role="alert"') : ""}>${icon(ic ?? (kind === "ok" ? "circleCheck" : kind === "warn" ? "warn" : kind === "bad" ? "alert" : "info"), 20)}<div class="nb"><strong>${title}</strong>${body ?? ""}</div></div>`;

@@ -8,7 +8,7 @@ import { attentionFor } from "./logic/summary";
 export interface NavItem { route: string; label: string; icon: IconName; count?: number; tab?: boolean; matches?: string[] }
 export interface NavGroup { label?: string; items: NavItem[] }
 
-export const FAMILY_ROUTES = ["family", "inbox", "preferences"];
+export const FAMILY_ROUTES = ["family", "inbox", "preferences", "consents"];
 export const inFamilyView = (me: Person, route: string) => !!me.alsoParent && (FAMILY_ROUTES.includes(route) || route === "child");
 
 export function navFor(me: Person, d: Dataset, route: string, lang: Lang, today: string): NavGroup[] {
@@ -17,7 +17,7 @@ export function navFor(me: Person, d: Dataset, route: string, lang: Lang, today:
     const home = me.alsoParent ? "family" : "home";
     const items: NavItem[] = [];
     if (me.role === "student") items.push({ route: "home", label: t(lang, "nav.mySkills"), icon: "layers", tab: true });
-    else items.push({ route: home, label: t(lang, "nav.myChildren"), icon: "home", tab: true, matches: ["child"] }, { route: "inbox", label: t(lang, "nav.inbox"), icon: "inbox", tab: true }, { route: "preferences", label: t(lang, "nav.preferences"), icon: "sliders", tab: true });
+    else items.push({ route: home, label: t(lang, "nav.myChildren"), icon: "home", tab: true, matches: ["child"] }, { route: "inbox", label: t(lang, "nav.inbox"), icon: "inbox", tab: true }, { route: "consents", label: lang === "ar" ? "الموافقات" : "Consents", icon: "shield", tab: true }, { route: "preferences", label: t(lang, "nav.preferences"), icon: "sliders", tab: true });
     if (parent && me.alsoParent) items.push({ route: "home", label: t(lang, "nav.staffView"), icon: "clipboard", tab: true });
     return [{ items }];
   }
@@ -43,6 +43,7 @@ export function navFor(me: Person, d: Dataset, route: string, lang: Lang, today:
     { label: "Parents", items: [
       c("draft_messages") && { route: "messages", label: "Parent messages", icon: "message", tab: true, count: (me.role === "teacher" ? a.myDrafts.length : a.toRelease.length) || undefined },
       c("review_insights") && { route: "notes", label: "Progress notes", icon: "pen", count: a.notes.length || undefined },
+      c("view_school_analytics") && { route: "delivery-log", label: "Delivery log", icon: "list" },
       c("approve_templates") && { route: "templates", label: "Message templates", icon: "file", count: a.templates.length || undefined },
       c("emergency_broadcast") && { route: "emergency", label: "Emergency message", icon: "siren" },
     ].filter(Boolean) as NavItem[] },

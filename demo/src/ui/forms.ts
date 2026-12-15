@@ -31,11 +31,11 @@ export function pickResults(skills: Skill[], id: string): Safe {
   if (!p.q.trim()) return h`<p class="hint">Type a few everyday words, for example <em>loops</em>, <em>sensors</em>, <em>teamwork</em> or <em>presenting</em>.</p>`;
   const res = searchSkills(skills, p.q);
   if (!res.length) return h`<p class="hint" role="status">No skill matches that search. Try a shorter word.</p>`;
-  return h`<div class="pickres" role="list" aria-label="Matching skills">${res.map((k) => raw(`<button type="button" class="tap" role="listitem" data-act="pick-skill" data-picker="${esc(id)}" data-code="${k.code}" data-fid="pick-${k.code}"><span style="flex:1;min-width:0"><strong>${esc(k.parentEn)}</strong><br><span class="small muted">${esc(k.name)} · ${esc(k.code)}</span></span>${domainChip(k.domain, { size: "sm" }).v}</button>`))}</div>`;
+  return h`<div class="pickres" role="list" aria-label="Matching skills">${res.map((k) => raw(`<button type="button" class="tap" role="listitem" data-act="pick-skill" data-picker="${esc(id)}" data-code="${k.code}" data-fid="pick-${k.code}"><span style="flex:1;min-width:0"><strong>${esc(k.name)}</strong><br><span class="small muted">Parents see: ${esc(k.parentEn)} · ${esc(k.code)}</span></span>${domainChip(k.domain, { size: "sm" }).v}</button>`))}</div>`;
 }
 export function pickedHtml(skills: Skill[], id: string): Safe {
   const k = skills.find((x) => x.code === picker(id).code);
-  return k ? h`<div class="notice ok">${icon("circleCheck", 20)}<div class="nb"><strong>${k.parentEn}</strong>${k.name}<br><span class="small muted">${k.code} · ${k.strand}</span> ${domainChip(k.domain, { size: "sm" })}</div></div>` : h`<span></span>`;
+  return k ? h`<div class="notice ok">${icon("circleCheck", 20)}<div class="nb"><strong>${k.name}</strong><span class="small muted" style="display:block">Parents see: ${k.parentEn}<br>${k.code} · ${k.strand}</span> ${domainChip(k.domain, { size: "sm" })}</div></div>` : h`<span></span>`;
 }
 export function skillPicker(skills: Skill[], id: string, label: string): Safe {
   const p = picker(id);

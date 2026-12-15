@@ -44,6 +44,9 @@ export interface Guardian {
   channel: "whatsapp" | "email" | "in_app";
   relationship: string;
   optOuts: string[]; // message types the family has stopped
+  /** Has a parent-portal login (the last step of the channel chain). */
+  portal?: boolean;
+  quiet?: { start: string; end: string };
 }
 
 export interface Season {
@@ -263,6 +266,7 @@ export type DeliveryStatus =
   | "delivered"
   | "read"
   | "failed"
+  | "no_contact"
   | "cancelled";
 export interface Message {
   id: string;
@@ -279,6 +283,9 @@ export interface Message {
   releasedOn?: ISODateTime;
   handoffSentBy?: string;
   reason?: string;
+  previewedAt?: ISODateTime;
+  audience?: string;
+  emergency?: boolean;
 }
 export interface Delivery {
   id: string;
@@ -296,6 +303,8 @@ export interface Delivery {
   error?: string;
   subject: string;
   body: string;
+  subjectAlt?: string;
+  bodyAlt?: string;
   readInPortal?: boolean;
 }
 
@@ -310,6 +319,8 @@ export interface Consent {
   decidedOn: ISODateTime;
   withdrawnOn?: ISODateTime;
   method: string;
+  version?: number;
+  by?: string;
 }
 export interface ConsentRequest {
   id: string;
@@ -450,6 +461,7 @@ export interface UiState {
   noSignal: boolean;
   step?: number;
   coachOpen?: boolean;
+  clock?: string;
 }
 
 export interface State {

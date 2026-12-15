@@ -217,6 +217,7 @@ export function studentHome(c: Ctx): Safe {
       <h1>${ar ? t(lang, "student.closed", { year: d.settings.studentPortalMinYear }) : h`The student portal opens in ${hl(`Year ${d.settings.studentPortalMinYear}`)}.`}</h1>
       <p>${t(lang, "student.closedBody")}</p>
     </section>
+    <section class="panel"><div class="panel-head"><h2>${ar ? "من تسأل" : "Who to ask"}</h2></div><ul class="list"><li><div class="li-main"><strong>${d.people.filter((p) => p.role === "teacher").map((p) => p.name).join(", ")}</strong><span class="li-sub">${ar ? "معلّمو ومدرّبو البرنامج" : "The programme's teachers and coaches"}</span></div></li><li><div class="li-main"><strong>${d.people.find((p) => p.role === "admin")?.name}</strong><span class="li-sub">${ar ? "مسؤول البرنامج: لمعرفة متى تُفتح بوابتك" : "Programme admin: ask when your portal opens"}</span></div></li></ul><p class="small muted mt-s">${ar ? "لا يزال أولياء الأمور يرون مهاراتك في بوابتهم." : "Your family can still see your skills in the parent portal."}</p></section>
     ${empty(ar ? "البوابة مغلقة حاليًا" : "Nothing to show yet", ar ? "لم يتغيّر شيء في سجلّك. تُفتح هذه الصفحة تلقائيًا عند انتقالك إلى الصف التاسع." : `This page opens by itself when you move up to Year ${d.settings.studentPortalMinYear}. Your coach and your family can already see your skills for you.`)}`;
   }
   const ev = [...earnedEvidence(d.awards, s.id).entries()];

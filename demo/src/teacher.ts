@@ -2,8 +2,13 @@
 import type { AttendanceStatus, Level } from "./types";
 import { change, commit, getState, markUndo, nextId, nowIso, person } from "./store";
 import { DEMO_TODAY, halfTerm } from "./logic/dates";
-import { NEGATIVE_TYPES, createMessage, audience } from "./logic/writes";
-import { mf, vars } from "./views/messages";
+import { NEGATIVE_TYPES, createMessage, audience, previewMessage, resolveAudience, setMediaConsent, approveTemplate } from "./logic/writes";
+import { gate, gateSummary, releaseMessage, simulateDelivery, sendEmergency, emergencyAudience, CHANNEL_LABEL } from "./logic/messaging";
+import { Namer, aliasOf } from "./logic/consent";
+import { saveFile, toCsv } from "./ui/download";
+import { mf, vars, kindOf, specOf, rel, releaseAt, filteredDeliveries, STATUS_LABEL } from "./views/messages";
+import { em } from "./views/emergency";
+import { portalForm, tx } from "./views/portal";
 import { approveAward, checkFlagsAgain, recordResult, rejectAward, removeRequirement, resolveFlag, setRequirement, submitWrite, suggestCompetition } from "./logic/writes";
 import { generateNotes } from "./logic/insights";
 import { scopedStudents, squadMembers, mySquads } from "./logic/access";
@@ -65,13 +70,13 @@ export function teacherActions(D: Deps): Record<string, (el: HTMLElement) => voi
       if (!f.students.length) { msg!.textContent = "Tap at least one student."; return; }
       const sk = c.data.skills.find((k) => k.code === code)!;
       const before = readinessSnapshot(c, f.students);
-      markUndo(s, `Recorded a skill: ${sk.parentEn}`);
-      const r = submitWrite(s, { key: nextId("k"), kind: "skill", actorId: c.me.id, at: nowIso(), label: `${sk.parentEn}, level ${f.level}`, payload: { studentIds: [...f.students], skillCode: code, level: f.level as Level, note: f.note || undefined, on: DEMO_TODAY } }, s.ui.noSignal);
+      markUndo(s, `Recorded a skill: ${sk.name}`);
+      const r = submitWrite(s, { key: nextId("k"), kind: "skill", actorId: c.me.id, at: nowIso(), label: `${sk.name}, level ${f.level}`, payload: { studentIds: [...f.students], skillCode: code, level: f.level as Level, note: f.note || undefined, on: DEMO_TODAY } }, s.ui.noSignal);
       const after = readinessSnapshot(D.ctx(), f.students);
-      saved.v = { skill: sk.parentEn, level: f.level, queued: r === "queued", items: f.students.map((id: string) => ({ id, name: fullName(c.data.students.find((x) => x.id === id)!), before: before.get(id)!.pct, after: after.get(id)!.pct, ed: before.get(id)!.ed })) };
+      saved.v = { skill: sk.name, level: f.level, queued: r === "queued", items: f.students.map((id: string) => ({ id, name: fullName(c.data.students.find((x) => x.id === id)!), before: before.get(id)!.pct, after: after.get(id)!.pct, ed: before.get(id)!.ed })) };
       f.students = []; f.note = ""; pickers["record"] = { q: "", code: "" };
       commit(); render({ top: true });
-      toast(r === "queued" ? `Saved on this device — ${s.queue.length} waiting to sync` : `Saved: ${sk.parentEn}, ${LEVEL_WORD[f.level]}.`, { undo: r === "applied" });
+      toast(r === "queued" ? `Saved on this device — ${s.queue.length} waiting to sync` : `Saved “${sk.name}”, ${LEVEL_WORD[f.level]}.`, { undo: r === "applied" });
     },
     // ---------------------------------------------------------------- approve
     "ap-tap": (el) => { const f = ap(); f.sel = toggle(f.sel, el.dataset.id!); render(); },
@@ -89,7 +94,7 @@ export function teacherActions(D: Deps): Record<string, (el: HTMLElement) => voi
       const ids = f.sel.filter((id: string) => proposedFor(c).some((a) => a.id === id));
       if (!ids.length) { toast("Select at least one skill first."); return; }
       change(s, c.me, "Rejected skills", `${plural(ids.length, "skill")}`, () => { for (const id of ids) rejectAward(s, id); });
-      f.sel = []; done(); toast(`Rejected ${plural(ids.length, "skill")}. They never counted.`, { undo: true });
+      f.sel = []; done(); toast(`Rejected ${plural(ids.length, "skill")}. ${ids.length === 1 ? "It never counts" : "They never count"}.`, { undo: true });
     },
     // ---------------------------------------------------------------- results
     "rs-squad": (el) => { chooseResultSquad(D.ctx(), el.dataset.id!); render(); },
@@ -177,7 +182,7 @@ export function teacherActions(D: Deps): Record<string, (el: HTMLElement) => voi
       if (!code) { $("#gl-msg")!.textContent = "Choose a skill first."; return; }
       const st = c.data.students.find((x) => x.id === el.dataset.student)!;
       const sk = c.data.skills.find((k) => k.code === code)!;
-      change(s, c.me, "Added a goal", fullName(st), () => { s.data.goals.push({ id: nextId("gl"), studentId: st.id, skillCode: code, targetLevel: Number(val("gl-l")) as Level, targetDate: val("gl-d") || "2027-03-15", status: "open", setBy: c.me.id }); }, sk.parentEn);
+      change(s, c.me, "Added a goal", fullName(st), () => { s.data.goals.push({ id: nextId("gl"), studentId: st.id, skillCode: code, targetLevel: Number(val("gl-l")) as Level, targetDate: val("gl-d") || "2027-03-15", status: "open", setBy: c.me.id }); }, sk.name);
       closeSheet(); done(); toast("Goal added.", { undo: true });
     },
     "goal-done": (el) => { const c = D.ctx(), s = getState(); const g = s.data.goals.find((x) => x.id === el.dataset.id)!; change(s, c.me, "Marked a goal as achieved", fullName(c.data.students.find((x) => x.id === g.studentId)!), () => { g.status = "achieved"; }); done(); toast("Goal marked as achieved.", { undo: true }); },
@@ -202,11 +207,11 @@ export function teacherActions(D: Deps): Record<string, (el: HTMLElement) => voi
       const c = D.ctx(), s = getState(); const f = cf(); const key = "req-" + el.dataset.comp + (el.dataset.edition ?? ""); const code = picker(key).code;
       if (!code) { $("#rq-msg")!.textContent = "Pick a skill first."; return; }
       const sk = c.data.skills.find((k) => k.code === code)!;
-      change(s, c.me, "Set a skill requirement", sk.parentEn, () => setRequirement(s, el.dataset.comp!, el.dataset.edition || null, code, Number(f.reqLevel) as Level, Number(f.reqWeight) || 1, !!f.reqCore), `Level ${f.reqLevel}, weight ${f.reqWeight}${f.reqCore ? ", essential" : ""}`);
-      pickers[key] = { q: "", code: "" }; done(); toast(`${sk.parentEn} added.`, { undo: true });
+      change(s, c.me, "Set a skill requirement", sk.name, () => setRequirement(s, el.dataset.comp!, el.dataset.edition || null, code, Number(f.reqLevel) as Level, Number(f.reqWeight) || 1, !!f.reqCore), `Level ${f.reqLevel}, weight ${f.reqWeight}${f.reqCore ? ", essential" : ""}`);
+      pickers[key] = { q: "", code: "" }; done(); toast(`Added “${sk.name}” to ${el.dataset.edition ? "this event" : "this competition"}.`, { undo: true });
     },
-    "req-remove": (el) => { const c = D.ctx(), s = getState(); const sk = c.data.skills.find((k) => k.code === el.dataset.code)!; change(s, c.me, "Removed a skill requirement", sk.parentEn, () => removeRequirement(s, el.dataset.comp!, el.dataset.edition || null, sk.code)); done(); toast(el.dataset.edition ? "Removed for this event only." : "Removed from the competition.", { undo: true }); },
-    "req-restore": (el) => { const c = D.ctx(), s = getState(); const sk = c.data.skills.find((k) => k.code === el.dataset.code)!; change(s, c.me, "Put back a skill requirement", sk.parentEn, () => { s.data.requirements = s.data.requirements.filter((r) => !(r.competitionId === el.dataset.comp && r.editionId === el.dataset.edition && r.skillCode === sk.code)); }); done(); },
+    "req-remove": (el) => { const c = D.ctx(), s = getState(); const sk = c.data.skills.find((k) => k.code === el.dataset.code)!; change(s, c.me, "Removed a skill requirement", sk.name, () => removeRequirement(s, el.dataset.comp!, el.dataset.edition || null, sk.code)); done(); toast(el.dataset.edition ? "Removed for this event only." : "Removed from the competition.", { undo: true }); },
+    "req-restore": (el) => { const c = D.ctx(), s = getState(); const sk = c.data.skills.find((k) => k.code === el.dataset.code)!; change(s, c.me, "Put back a skill requirement", sk.name, () => { s.data.requirements = s.data.requirements.filter((r) => !(r.competitionId === el.dataset.comp && r.editionId === el.dataset.edition && r.skillCode === sk.code)); }); done(); },
     "ed-add": (el) => {
       openSheet("Add an event (edition)", h`<p class="muted">Each year's event is an edition. It uses the competition's skill requirements unless you change them for this event.</p>
         <div class="field"><label for="ea-n">Name of the event</label><input id="ea-n" type="text" placeholder="e.g. Young Coders Cup 2027"></div>
@@ -223,21 +228,82 @@ export function teacherActions(D: Deps): Record<string, (el: HTMLElement) => voi
     "ed-enter": (el) => { const c = D.ctx(), s = getState(); const sqId = (document.getElementById("ed-sq") as HTMLSelectElement).value; const sq = c.data.squads.find((x) => x.id === sqId)!; const ed = c.data.editions.find((e) => e.id === el.dataset.id)!; change(s, c.me, "Entered a squad in an event", `${sq.name}, ${ed.name}`, () => { s.data.targets.push({ squadId: sqId, editionId: ed.id }); }); done(); toast(`${sq.name} is entered. Check the clashes below.`, { undo: true }); },
     "kit-request": (el) => openSheet("Request kit for this event", h`<p class="muted">An admin decides on kit requests and issues the kit.</p><div class="field"><label for="kr-t">What do you need, and when?</label><textarea id="kr-t" placeholder="e.g. Two robotics kits and the field mat, collected the Friday before"></textarea></div><p class="small" role="alert" id="kr-msg"></p><div class="row">${btn("Send request", { act: "kit-save", data: { id: el.dataset.id! }, kind: "primary", ic: "check" })}${btn("Cancel", { act: "close-sheet" })}</div>`),
     "kit-save": (el) => { const c = D.ctx(), s = getState(); const text = val("kr-t"); if (!text) { $("#kr-msg")!.textContent = "Say what you need."; return; } const ed = c.data.editions.find((e) => e.id === el.dataset.id)!; change(s, c.me, "Requested kit", ed.name, () => { s.data.kitRequests.push({ id: nextId("kr"), requestedBy: c.me.id, editionId: ed.id, text, status: "open", on: c.today }); }, text); closeSheet(); done(); toast("Kit request sent to the programme admin.", { undo: true }); },
-    // ---------------------------------------------------------------- messages (drafting)
+    // ---------------------------------------------------------------- messages: drafting, preview, release gate, delivery
     "msg-toggle": () => { const f = mf(); f.open = !f.open; f.saved = ""; render(); },
-    "msg-squad": (el) => { const f = mf(); f.squadIds = NEGATIVE_TYPES.has(f.type) ? [el.dataset.id!] : toggle(f.squadIds, el.dataset.id!); f.studentId = ""; render(); },
+    "msg-aud": (el) => { const f = mf(); f.audKind = el.dataset.kind; f.studentId = ""; render(); },
+    "msg-squad": (el) => { const f = mf(); f.squadIds = toggle(f.squadIds, el.dataset.id!); render(); },
     "msg-save": () => {
-      const c = D.ctx(), s = getState(), f = mf(); const neg = NEGATIVE_TYPES.has(f.type); const msg = $("#mg-msg");
-      if (!f.squadIds.length) { msg!.textContent = "Choose a squad first."; return; }
-      if (neg && !f.studentId) { msg!.textContent = "Choose the student this is about."; return; }
-      const ids = neg ? [f.studentId] : [...new Set(f.squadIds.flatMap((id: string) => squadMembers(c.data, id).map((x) => x.id)))] as string[];
-      const needsEd = ["selection_notice", "logistics", "consent_request", "result_notification"].includes(f.type);
+      const c = D.ctx(), s = getState(), f = mf(); const kind = kindOf(f.kind); const neg = NEGATIVE_TYPES.has(kind.type); const msg = $("#mg-msg");
+      const allowed = c.me.role === "teacher" ? new Set(scopedStudents(c.data, c.me).map((x) => x.id)) : undefined;
+      const spec = specOf(f); if (neg) spec.kind = "family";
+      if (spec.kind === "squad" && !f.squadIds.length) { msg!.textContent = "Choose a squad first."; return; }
+      if (spec.kind === "family" && !f.studentId) { msg!.textContent = "Choose the student this is about."; return; }
+      const aud = resolveAudience(s, spec, allowed);
+      if (!aud.studentIds.length) { msg!.textContent = "Nobody is in that audience."; return; }
       let m: { id: string; status: string } | undefined;
-      change(s, c.me, neg ? "Prepared a message for personal sending" : "Drafted a message", f.type.replace("_", " "), () => { m = createMessage(s, c.me, { type: f.type, squadIds: f.squadIds, studentIds: ids, editionId: needsEd ? f.editionId : undefined, variables: vars(f) }, nowIso()); }, `${audience(s, ids).length} families`);
+      change(s, c.me, "Drafted a message", kind.label, () => { m = createMessage(s, c.me, { type: kind.type, title: kind.label, squadIds: spec.kind === "squad" ? f.squadIds : [], studentIds: aud.studentIds, editionId: kind.needsEdition ? f.editionId : undefined, variables: vars(f), audience: aud.label }, nowIso()); }, `${audience(s, aud.studentIds).length} families`);
       f.saved = m!.id; f.open = false; done(); window.scrollTo(0, 0);
-      toast(neg ? "Prepared for personal sending. The platform will not send it." : "Saved as a draft. It waits for an approver.", { undo: true });
+      toast(m!.status === "manual_handoff" ? "Prepared for personal sending. The platform will not send it." : "Saved as a draft. It waits for an approver.", { undo: true });
     },
     "msg-sent": (el) => { const c = D.ctx(), s = getState(); const m = s.data.messages.find((x) => x.id === el.dataset.id)!; change(s, c.me, "Marked a message as sent personally", m.title, () => { m.status = "completed"; m.handoffSentBy = c.me.id; for (const dl of s.data.deliveries.filter((x) => x.messageId === m.id)) { dl.status = "sent"; dl.sentAt = nowIso(); } }); done(); toast("Marked as sent. Thank you for speaking to the family.", { undo: true }); },
+    "rel-filter": (el) => { rel().filter = el.dataset.f; render(); },
+    "msg-preview": (el) => { const c = D.ctx(), s = getState(); previewMessage(s, c.me, el.dataset.id!, nowIso()); done(); toast("Previewed. You can release it now."); },
+    "msg-release-ask": (el) => {
+      const c = D.ctx(), s = getState(); const m = s.data.messages.find((x) => x.id === el.dataset.id)!; const at = releaseAt(c, rel().when);
+      const sm = gateSummary(gate(s, { type: m.type, studentIds: m.studentIds, at }));
+      openSheet("Release this message?", h`<p><strong>${m.title}</strong></p><ul class="list flush"><li><div class="li-main"><strong>${sm.send}</strong> of ${sm.total} families will be sent it${at.slice(11, 16) >= "20:00" ? " (quiet hours are on, so none go now)" : " now"}.</div></li><li><div class="li-main"><strong>${sm.held + sm.throttled}</strong> held (${sm.held} for quiet hours, ${sm.throttled} for the weekly cap).</div></li><li><div class="li-main"><strong>${sm.optOut + sm.consent + sm.noContact}</strong> not sent (${sm.optOut} opted out, ${sm.consent} consent withdrawn, ${sm.noContact} no contact on file).</div></li></ul><p class="small muted">It goes out under <strong>${c.me.name}</strong>'s name, and that is recorded in the Activity log.</p><div class="row">${btn("Release", { act: "msg-release-do", data: { id: m.id }, kind: "primary", ic: "send", id: "msg-release-do" })}${btn("Cancel", { act: "close-sheet" })}</div>`);
+    },
+    "msg-release-do": (el) => {
+      const c = D.ctx(), s = getState(); const r = releaseMessage(s, c.me, el.dataset.id!, releaseAt(c, rel().when));
+      closeSheet();
+      if (!r.ok) { toast(r.error); return; }
+      done(); const sm = gateSummary(r.rows); toast(`Released under your name: ${sm.send} sent, ${sm.held + sm.throttled} held, ${sm.total - sm.send - sm.held - sm.throttled} not sent.`);
+    },
+    "msg-simulate": (el) => { const c = D.ctx(), s = getState(); const r = simulateDelivery(s, el.dataset.id!, nowIso()); done(); toast(`Delivered ${r.delivered}, opened ${r.read}, failed ${r.failed}${r.fallback ? `, ${r.fallback} by email after WhatsApp failed` : ""}.`); void c; },
+    "dl-export": async (el) => {
+      const c = D.ctx(); const d = c.data; const nm = new Namer(d);
+      const list = el.dataset.id ? d.deliveries.filter((x) => x.messageId === el.dataset.id) : filteredDeliveries(c);
+      const rows: unknown[][] = [["Message", "Family", "Students", "Language", "Channel planned", "Channel used", "Status", "Detail", "Sent", "Opened"]];
+      for (const x of list) { const g = d.guardians.find((y) => y.id === x.guardianId)!; rows.push([d.messages.find((m) => m.id === x.messageId)?.title, g.name, x.studentIds.map((i) => nm.name(i)).join("; "), x.lang, CHANNEL_LABEL[x.planned], x.used ? CHANNEL_LABEL[x.used] : "", STATUS_LABEL[x.status] ?? x.status, x.error ?? "", x.sentAt ?? "", x.openedAt ?? ""]); }
+      const r = await saveFile("delivery-log.csv", toCsv(rows));
+      toast(r === "saved" || r === "fallback" ? `Delivery log exported: ${plural(list.length, "row")}.` : r === "unavailable" ? "Downloads are not available here. You can read the log on screen." : "The download was declined.");
+    },
+    "tpl-approve": (el) => { const c = D.ctx(), s = getState(); change(s, c.me, "Approved a template version", s.data.templates.find((t) => t.id === el.dataset.id)!.key.replace(/_/g, " "), () => { approveTemplate(s, c.me, el.dataset.id!, nowIso()); }); done(); toast("Approved. New messages use this wording; earlier ones keep theirs.", { undo: true }); },
+    // ---------------------------------------------------------------- emergency
+    "em-all": () => { const f = em(); f.all = true; f.squadIds = []; render(); },
+    "em-squad": (el) => { const f = em(); f.all = false; f.squadIds = toggle(f.squadIds, el.dataset.id!); if (!f.squadIds.length) f.all = true; render(); },
+    "em-ask": () => {
+      const c = D.ctx(), s = getState(), f = em(); const msg = $("#em-msg");
+      if (f.reason.trim().length < 10) { msg!.textContent = "Give a reason of at least 10 characters."; $("#em-r")?.focus(); return; }
+      if (!f.en.trim() || !f.ar.trim()) { msg!.textContent = "Write the message in English and in Arabic."; return; }
+      const ids = emergencyAudience(s, f.all ? "all" : f.squadIds); const sm = gateSummary(gate(s, { type: "emergency", studentIds: ids, at: nowIso(), emergency: true }));
+      openSheet("Send the emergency message?", h`<p>This goes to <strong>${sm.send} of ${sm.total} families right now</strong>, skipping quiet hours and the weekly cap. ${sm.total - sm.send} will not be reached: ${sm.noContact} with no contact on file, ${sm.consent} with consent withdrawn.</p><p class="small muted">Reason on record: “${f.reason.trim()}”. Sent under ${c.me.name}'s name.</p><div class="row">${btn(`Send to ${sm.send} families`, { act: "em-send", kind: "danger", ic: "siren", id: "em-send" })}${btn("Cancel", { act: "close-sheet" })}</div>`);
+    },
+    "em-send": () => {
+      const c = D.ctx(), s = getState(), f = em();
+      const r = sendEmergency(s, c.me, { reason: f.reason, textEn: f.en, textAr: f.ar, squadIds: f.all ? "all" : f.squadIds }, nowIso());
+      closeSheet(); if (!r.ok) { toast(r.error); return; }
+      f.sent = r.message.id; f.reason = ""; f.en = ""; f.ar = ""; done(); window.scrollTo(0, 0); toast("Emergency message sent.");
+    },
+    // ---------------------------------------------------------------- parent portal
+    "portal-child": (el) => { portalForm().child = el.dataset.id!; render(); },
+    "media-withdraw-ask": (el) => {
+      const c = D.ctx(); const k = c.data.students.find((x) => x.id === el.dataset.id)!; const lang = c.lang;
+      openSheet(tx(lang, "withdrawTitle", { name: lang === "ar" && k.nameAr ? k.nameAr.split(" ")[0] : k.given }), h`<p>${tx(lang, "withdrawBody", { name: lang === "ar" && k.nameAr ? k.nameAr.split(" ")[0] : k.given, alias: aliasOf(k.id) })}</p><div class="row">${btn(tx(lang, "withdraw"), { act: "media-withdraw-do", data: { id: k.id }, kind: "danger", ic: "eyeOff", id: "media-withdraw-do" })}${btn(tx(lang, "cancel"), { act: "close-sheet" })}</div>`);
+    },
+    "media-withdraw-do": (el) => {
+      const c = D.ctx(), s = getState(); const k = c.data.students.find((x) => x.id === el.dataset.id)!; const nm = c.lang === "ar" && k.nameAr ? k.nameAr.split(" ")[0] : k.given;
+      change(s, c.me, "Withdrew photo and video consent", `${k.given} ${k.family}`, () => setMediaConsent(s, c.me, k.id, false, nowIso()));
+      closeSheet(); done(); toast(tx(c.lang, "withdrawDone", { name: nm, alias: aliasOf(k.id) }), { undo: true });
+    },
+    "media-give": (el) => { const c = D.ctx(), s = getState(); const k = c.data.students.find((x) => x.id === el.dataset.id)!; change(s, c.me, "Gave photo and video consent", `${k.given} ${k.family}`, () => setMediaConsent(s, c.me, k.id, true, nowIso())); done(); toast(tx(c.lang, "giveDone", { name: c.lang === "ar" && k.nameAr ? k.nameAr.split(" ")[0] : k.given }), { undo: true }); },
+    "inbox-open": (el) => {
+      const c = D.ctx(), s = getState(); const x = s.data.deliveries.find((y) => y.id === el.dataset.id)!;
+      if (!x.openedAt) change(s, c.me, "Opened a message", x.subject, () => { x.openedAt = nowIso(); x.readInPortal = true; x.status = "read"; });
+      const f = portalForm(); f.open = x.id; f.alt = false; done(); window.scrollTo(0, 0);
+    },
+    "inbox-back": () => { portalForm().open = ""; render({ top: true }); },
+    "inbox-alt": () => { const f = portalForm(); f.alt = !f.alt; render(); },
     // ---------------------------------------------------------------- skill picker
     "pick-skill": (el) => {
       const s = getState(); const id = el.dataset.picker!; picker(id).code = el.dataset.code!;
@@ -250,6 +316,20 @@ export function teacherActions(D: Deps): Record<string, (el: HTMLElement) => voi
 }
 
 /** Typing and choosing in the teacher forms. Returns true when the event was handled. */
+/** Parent preference changes, applied as they are made. */
+export function portalInput(el: HTMLInputElement | HTMLSelectElement, D: Deps): void {
+  const c = D.ctx(), s = getState(); const g = s.data.guardians.find((x) => x.id === c.me.guardianId)!;
+  const field = el.dataset.field!;
+  change(s, c.me, "Changed contact preferences", g.name, () => {
+    if (field === "lang") { g.lang = el.value as "en" | "ar"; s.ui.lang = g.lang; }
+    else if (field === "channel") g.channel = el.value as typeof g.channel;
+    else if (field === "qstart" || field === "qend") { const q = g.quiet ?? { start: s.data.settings.quietStart, end: s.data.settings.quietEnd }; g.quiet = { ...q, [field === "qstart" ? "start" : "end"]: el.value }; }
+    else { const k = el.dataset.cat!; g.optOuts = (el as HTMLInputElement).checked ? g.optOuts.filter((x) => x !== k) : [...new Set([...g.optOuts, k])]; }
+  }, field === "cat" ? `${el.dataset.cat}: ${(el as HTMLInputElement).checked ? "receive" : "stopped"}` : `${field}: ${el.value}`);
+  portalForm().saved = "1"; commit(); D.render();
+  setTimeout(() => { portalForm().saved = ""; }, 100);
+}
+
 export function teacherInput(el: HTMLInputElement | HTMLSelectElement, D: Deps, kind: string, isChange: boolean): boolean {
   const s = getState();
   if (kind === "skillpick") { const id = el.dataset.picker!; picker(id).q = el.value; const res = document.getElementById(`pick-res-${id}`); if (res) res.innerHTML = pickResults(s.data.skills, id).v; return true; }
@@ -270,8 +350,8 @@ export function teacherInput(el: HTMLInputElement | HTMLSelectElement, D: Deps, 
     let { level, weight, core } = cur;
     if (el.dataset.field === "level") level = Number(el.value) as Level; else if (el.dataset.field === "weight") weight = Math.max(0.5, Number(el.value) || 1); else core = (el as HTMLInputElement).checked;
     const sk = c.data.skills.find((k) => k.code === code)!;
-    change(s, c.me, "Changed a skill requirement", sk.parentEn, () => setRequirement(s, compId, edId, code, level, weight, core), `${edId ? "For this event: " : ""}level ${level}, weight ${weight}${core ? ", essential" : ""}`);
-    commit(); D.render(); D.toast(`${sk.parentEn} updated.`, { undo: true });
+    change(s, c.me, "Changed a skill requirement", sk.name, () => setRequirement(s, compId, edId, code, level, weight, core), `${edId ? "For this event: " : ""}level ${level}, weight ${weight}${core ? ", essential" : ""}`);
+    commit(); D.render(); D.toast(`Updated “${sk.name}”.`, { undo: true });
     return true;
   }
   return false;

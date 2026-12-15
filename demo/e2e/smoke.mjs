@@ -224,14 +224,20 @@ async function walk(label, viewport, extra = {}) {
   await page.click("#msg-toggle");
   await page.selectOption("#mg-t", "logistics");
   await page.click('[data-act="msg-squad"][data-id="sq-roboA"]');
-  await page.waitForSelector("#view >> text=what");
-  ok(/Check: what/i.test(await text()), `${label}/T10: preview`);
+  await page.waitForSelector("#view .mail");
+  t = await text();
+  ok(/English/i.test(t) && /العربية/.test(t), `${label}/T10: preview in English and Arabic side by side`);
   await shot("T10-compose");
   await page.click("#msg-save");
   ok(/waits for an approver/i.test(await text()), `${label}/T10: saved as a draft`);
-  await page.click("#msg-toggle"); await page.selectOption("#mg-t", "attendance_concern"); await page.click('[data-act="msg-squad"][data-id="sq-roboA"]');
+  await page.click("#msg-toggle"); await page.selectOption("#mg-t", "attendance_concern");
   await page.selectOption("#mg-s", { index: 1 }); await page.click("#msg-save");
   ok(/Prepared for personal sending/.test(await text()), `${label}/T10: attendance concern becomes a handoff`);
+  await page.click("#msg-toggle"); await page.selectOption("#mg-t", "celebration"); await page.click('[data-act="msg-aud"][data-kind="family"]');
+  await page.selectOption("#mg-s", { index: 1 }); await page.fill("#mg-n", "We are concerned that he has missed three sessions"); await page.fill("#mg-na", "x");
+  ok(/reads as bad news about one student/.test(await text()), `${label}/T10: bad-news wording is caught`);
+  await page.click("#msg-save");
+  ok(/bad news about one student/.test(await text()), `${label}/T10: bad-news wording becomes a handoff`);
   await noSideways("T10");
 
   // ---- T11 suggest a competition and request kit (Daniel)
@@ -295,10 +301,10 @@ async function walk(label, viewport, extra = {}) {
   await start("P1");
   t = await text();
   ok(await page.locator('.app-body[dir="rtl"]').count() === 1, `${label}/P1: the portal is right to left in Arabic`);
-  ok(/أبناؤكم/.test(t) && /حمدة الفلاسي/.test(t) && /سعيد الفلاسي/.test(t), `${label}/P1: a card per child, in Arabic`);
+  ok(/أبناؤكم/.test(t) && /حمدة الفلاسي/.test(t) && /سعيد الفلاسي/.test(t) && /متمكّن/.test(t) && !/\d+\s?%/.test(t), `${label}/P1: children switcher and a calm narrative with no percentages, in Arabic`);
   ok(/بانتظار ردّكم/.test(t), `${label}/P1: needs-a-reply is shown`);
   await noSideways("P1"); await shot("P1-parent-home-ar");
-  await page.click('button[data-act="open-consent"]');
+  await page.click('#view button[data-act="open-consent"]');
   await page.waitForSelector("#sheet[open]");
   await shot("P2-consent-sheet");
   await page.click('button[data-act="consent-yes"]');
@@ -315,13 +321,16 @@ async function walk(label, viewport, extra = {}) {
   await start("S1");
   t = await text();
   ok(/My\s+skills/.test(t) && /Competitions you are ready for/.test(t) && /Nearly there/.test(t), `${label}/S1: student home`);
-  await noSideways("S1"); await shot("S1-student-home");
+  await noSideways("S1"); await shot("S1-student-skills");
   await page.click('button[data-act="open-self-assess"]');
   await page.waitForSelector("#sa-skill");
   await shot("S1-self-assess");
   await page.click('button[data-act="self-save"]');
+  ok(/Write what you did as evidence/.test(await page.locator("#sheet").innerText()), `${label}/S1: evidence is required`);
+  await page.fill("#sa-note", "I used a pull request for our team repo");
+  await page.click('button[data-act="self-save"]');
   await sheetClosed();
-  ok(/Waiting for your coach to confirm/i.test(await text()), `${label}/S1: the self-assessment waits for a coach`);
+  ok(/Waiting for your coach to confirm/i.test(await text()), `${label}/S1: the suggestion waits for a coach`);
 
   // ---- S2 Leen (Year 8)
   await start("S2");
@@ -329,10 +338,110 @@ async function walk(label, viewport, extra = {}) {
   ok(/The student portal opens in\s+Year 9/.test(t), `${label}/S2: portal closed message`);
   await noSideways("S2"); await shot("S2-portal-closed");
 
+  // ======================================================================== Phase 3
+  // ---- A2 template, then A1 release gate and delivery log
+  await start("A2");
+  await page.click("#tpl-approve");
+  ok(/Version 2 in use/.test(await text()), `${label}/A2: the new version is approved and in use`);
+  await noSideways("A2");
+  await start("A1");
+  await page.waitForSelector("#gate-rows table");
+  t = await text();
+  ok(/Consent withdrawn/.test(t) && /No contact on file/.test(t) && /Opted out/.test(t) && /Weekly cap reached/.test(t), `${label}/A1: every blocked row names its reason`);
+  ok(/one away from the cap/.test(t), `${label}/A1: one family is one away from the cap`);
+  await page.selectOption("#rel-when", "night");
+  ok(/held until 07:00/i.test(await text()), `${label}/A1: quiet hours hold messages until 07:00`);
+  await page.selectOption("#rel-when", "now");
+  ok((await page.locator("#msg-release").isDisabled()), `${label}/A1: release is locked until the preview is confirmed`);
+  await noSideways("A1"); await shot("T10-release-gate");
+  await page.click("#msg-preview");
+  await page.click("#msg-release");
+  await page.waitForSelector("#msg-release-do");
+  ok(/families will be sent it/.test(await page.locator("#sheet").innerText()), `${label}/A1: confirm names the counts`);
+  await page.click("#msg-release-do");
+  await page.waitForSelector("#msg-simulate");
+  ok(/Released/.test(await text()) && /Omar Khalil/.test(await text()), `${label}/A1: released under Omar's name`);
+  await page.click("#msg-simulate");
+  ok(/Delivered \d+, opened \d+/.test(await toastText()), `${label}/A1: delivery simulated`);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.click("#dl-export")]);
+  const csvPath = await download.path();
+  const csv = (await import("node:fs")).readFileSync(csvPath);
+  ok(csv[0] === 0xef && csv[1] === 0xbb && csv[2] === 0xbf && /Message,Family/.test(csv.toString("utf8")), `${label}/A1: CSV has a UTF-8 byte order mark`);
+  await page.goto(page_url + "#delivery-log"); await page.waitForSelector("#dl-rows table");
+  await page.fill("#dl-q", "Mariam");
+  ok(/Mariam Al Falasi/.test(await page.locator("#dl-rows").innerText()), `${label}/A1: delivery log filters`);
+  await page.fill("#dl-q", "");
+  await noSideways("delivery-log"); await shot("A2-delivery-log");
+  await demoTool("[data-act=open-outbox]"); await page.waitForSelector("#sheet[open]");
+  ok(!/Nothing sent yet/.test(await page.locator("#sheet").innerText()), `${label}/A1: the outbox shows what was sent`);
+  await page.keyboard.press("Escape");
+
+  // ---- L3 emergency broadcast (leader)
+  await start("L3");
+  await page.fill("#em-r", "short");
+  await page.fill("#em-en", "The school bus is delayed."); await page.fill("#em-ar", "تأخّرت حافلة المدرسة.");
+  await page.click("#em-ask");
+  ok(/at least 10 characters/.test(await page.locator("#em-msg").innerText()), `${label}/L3: reason needs 10 characters`);
+  await page.fill("#em-r", "Road closure on the school route");
+  await page.click("#em-ask");
+  await page.waitForSelector("#em-send");
+  ok(/families right now/.test(await page.locator("#sheet").innerText()) && /no contact on file/.test(await page.locator("#sheet").innerText()), `${label}/L3: confirm names the count and who is not reached`);
+  await page.click("#em-send");
+  await page.waitForSelector("text=Emergency message sent");
+  await noSideways("L3"); await shot("L3-emergency");
+  await page.selectOption("#who", "p-omar");
+  await page.goto(page_url + "#emergency");
+  ok(/Only the school leader/.test(await text()), `${label}/L3: the admin cannot send an emergency message`);
+
+  // ---- P2 to P5: parent portal
+  await start("P2");
+  t = await text();
+  ok(await page.locator('.app-body[dir="rtl"]').count() === 1, `${label}/P2: consents page is right to left`);
+  ok(/Mariam Al Falasi/.test(await text()) && /نسخة النموذج 1/.test(await text()), `${label}/P2: consent records who and the form version`);
+  await start("P3");
+  await noSideways("P3"); await shot("P4-consents");
+  await page.click("#wd-st-saeed");
+  await page.waitForSelector("#media-withdraw-do");
+  ok(/Student [0-9A-F]{4}/.test(await page.locator("#sheet").innerText()), `${label}/P3: the parent is told the alias in plain words`);
+  await page.click("#media-withdraw-do"); await sheetClosed();
+  await page.selectOption("#who", "p-mariam");
+  await page.goto(page_url + "#squad-sq-roboB"); await page.waitForSelector("h1");
+  t = await text();
+  ok(/Student [0-9A-F]{4}/.test(t) && !/Saeed/.test(t), `${label}/P3: the leader sees Saeed under an alias`);
+  await noSideways("L-pseudonymised"); await shot("L3-pseudonymised");
+  await page.goto(page_url + "#students"); await page.waitForSelector("#student-rows table");
+  await page.fill("#f-q", "Saeed");
+  ok(!/Saeed/.test(await page.locator("#student-rows").innerText()), `${label}/P3: searching the real name finds nothing for a leader`);
+  await page.fill("#f-q", "");
+  await start("P4");
+  await page.locator('#view [data-act="inbox-open"]').first().click();
+  ok(/من المدرسة/.test(await text()), `${label}/P4: message opens in Arabic`);
+  await page.click('#view [data-act="inbox-alt"]'); await page.waitForTimeout(80);
+  ok(/Dear|Congratulations|arrangements|delayed|URGENT/.test(await text()), `${label}/P4: the English original is available`);
+  await shot("P4-inbox");
+  await start("P5");
+  await page.uncheck('[data-cat="celebration"]');
+  ok(/تم الحفظ/.test(await text()), `${label}/P5: preference saved`);
+  ok(await page.locator('input[type="checkbox"][disabled]').count() === 1 && /لا يمكن إيقافها/.test(await text()), `${label}/P5: emergency cannot be switched off, and why`);
+  await noSideways("P5"); await shot("P5-preferences");
+  await start("P6");
+  await page.click('button[data-act="lang"][data-lang="ar"] >> visible=true');
+  ok(await page.locator('.app-body[dir="rtl"]').count() === 1, `${label}/P6: Priya's family view turns right to left`);
+  await page.click('button[data-act="lang"][data-lang="en"] >> visible=true');
+  ok(await page.locator('.app-body[dir="rtl"]').count() === 0, `${label}/P6: and back`);
+  // rule 12: Leen's family
+  await page.selectOption("#who", "p-garcia");
+  ok(/opens in Year 9/.test(await text()), `${label}/S2: Leen's parent still has a working portal`);
+  await shot("S2-parent-of-leen");
+  // the suggestion Aarav made reaches Sara tagged "From student"
+  await page.selectOption("#who", "p-daniel");
+  await page.goto(page_url + "#approve-skills"); await page.waitForSelector("h1");
+  ok(/From student/.test(await text()), `${label}/S1: the suggestion shows in Approve skills as From student`);
+
   // ---- shell: outbox, scenarios, reset, design system, menu on phones
   await demoTool("[data-act=open-outbox]");
   await page.waitForSelector("#sheet[open]");
-  ok(/Nothing sent yet/.test(await page.locator("#sheet").innerText()), `${label}: outbox empty state`);
+  ok(/Everything the model would have sent/.test(await page.locator("#sheet").innerText()), `${label}: outbox lists what was sent`);
   await shot("outbox"); await page.keyboard.press("Escape");
   await demoTool("[data-act=open-scenarios]"); await page.waitForSelector("#sheet[open]");
   ok((await page.locator("#sheet .scn").count()) === 31, `${label}: scenarios drawer lists all ${await page.locator("#sheet .scn").count()} scenarios`);

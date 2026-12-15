@@ -25,3 +25,17 @@
 - **T10 (message drafting)** is built now because it was asked for: a compose wizard with a live check, drafts waiting for an approver, and personal handoffs for negative types. Preview, release and delivery are still the families build.
 - **Competition decline** removes the suggestion. Declined suggestions are not kept.
 - **Squad withdraw** keeps the student's record and results; they leave readiness and the squad list.
+
+# Decisions (Phase 2 review fixes and Phase 3)
+
+- **Emergency broadcast is leader-only**, as in SPEC and `permissions.py` (the brief said admin). It skips quiet hours and the weekly cap and nothing else: no contact on file and withdrawn consent still block, and the preview and confirm step name who will not be reached.
+- **Gate order per family:** no contact, consent withdrawn, category opted out, weekly cap, quiet hours. The cap counts messages sent to that guardian in the last 7 days (emergency not counted). A guardian's own quiet hours override the school's. The release screen has a "Now (08:30) / Tonight 21:15" switch so quiet hours can be shown without waiting.
+- **Seeded so every reason shows:** one family at the cap, Mariam Al Falasi one message away, one withdrawn consent, one opted out of logistics, and one with no contact on file (Robotics B).
+- **Preview is a step.** An approver confirms the preview before Release unlocks; the confirm sheet names the counts; the releaser's name is recorded. Teachers can only draft.
+- **Bad news about one student** is a handoff, by template type and by wording (concern, missed, behind, not ready and similar) when the audience is one student. A squad-wide message is never judged by tone.
+- **Templates in the compose list:** Event reminder and Kit list both use the logistics template; Progress note includes only approved notes. There are still 9 templates. The latest approved version is the one used.
+- **Pseudonymisation** is a stable alias (`Student 7F3A`, from a hash of the child's id), the same on every screen and in every file. Leaders see it in the students list, profile, squads, flags, event lists and Activity log; searching for the real name finds nothing. Admins and teachers still see names because they need them to work. Generated text uses `Student 7F3A (no media consent)`.
+- **A ninth persona, Carmen Garcia (Leen's parent)**, was added so rule 12 can show the parent portal working while Leen's student portal is closed.
+- **Parent home** is a children switcher with one calm panel per child and no percentages. The progress story is built for the child's highest-tier upcoming event, and "what to bring" appears once a logistics message for the next event has been released.
+- **"Suggest a skill"** is the old self-assessment with a required evidence note, shown to the coach as "From student". Aarav's coach is Daniel, so it appears for Daniel.
+- **Downloads** use the platform when present and an `<a download>` link otherwise. The CSV has a UTF-8 byte order mark, and students without media consent appear under their alias.

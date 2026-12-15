@@ -1,6 +1,6 @@
 /** Boot, router, shell and event wiring for the STEM skills tracker working model. */
 import type { Lang, Person } from "./types";
-import { syncQueue } from "./logic/writes";
+import { syncQueue, decideTravel } from "./logic/writes";
 import { change, commit, getState, load, nowIso, person, readStudentRecord, reset, sendToOutbox, subscribe, undoLast, flushSave, nextId, unreadOutbox } from "./store";
 import { DEMO_TODAY, fmtDate, fmtFull, fmtDateTime } from "./logic/dates";
 import { canOpenStudent, isStaff, scopedStudents } from "./logic/access";
@@ -11,7 +11,11 @@ import { btn, empty, notice, tag, wordmark } from "./ui/components";
 import { icon } from "./ui/icons";
 import { t } from "./ui/i18n";
 import { LEVEL_NAMES } from "./logic/readiness";
-import { teacherHome, adminHome, leaderHome, parentHome, studentHome } from "./views/home";
+import { teacherHome, adminHome, leaderHome, studentHome } from "./views/home";
+import { parentHome, consentsView, inboxView, preferencesView } from "./views/portal";
+import { messageView, deliveryLogView, deliveryLogRows, dl } from "./views/messages";
+import { templatesView } from "./views/templates";
+import { emergencyView } from "./views/emergency";
 import { listFilters, notFoundStudent, studentRows, studentsView } from "./views/students";
 import { chosenEdition, studentView, type Tab } from "./views/student";
 import { activityRows, activityView, childView, designSystem, logFilters, placeholder } from "./views/misc";
@@ -25,7 +29,7 @@ import { flagsView } from "./views/flags";
 import { notesView } from "./views/notes";
 import { messagesView } from "./views/messages";
 import { competitionsView, competitionView, editionView } from "./views/competitions";
-import { teacherActions, teacherInput } from "./teacher";
+import { teacherActions, teacherInput, portalInput } from "./teacher";
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const app = () => $("#app");
@@ -38,6 +42,8 @@ export function parseRoute(hash: string): Route {
   if (!raw) return { name: "home" };
   const m = raw.match(/^student-(st-[a-z0-9]+?)(?:-(skills|readiness|next|history|goals|consent))?$/);
   if (m) return { name: "student", id: m[1], tab: (m[2] as Tab) ?? "skills" };
+  const mm = raw.match(/^message-(m[a-z0-9]+)$/i);
+  if (mm) return { name: "message", id: mm[1] };
   const ch = raw.match(/^child-(st-[a-z0-9]+)$/);
   if (ch) return { name: "child", id: ch[1] };
   if (/^squad-sq-[a-z0-9]+$/i.test(raw)) return { name: "squad", id: raw.slice(6) };
@@ -47,8 +53,8 @@ export function parseRoute(hash: string): Route {
   if (em) return { name: "edition", id: em[1] };
   return { name: raw };
 }
-const STAFF_ONLY = new Set(["competition", "edition", "students", "student", "attendance", "record-skills", "approve-skills", "results", "squads", "squad", "flags", "competitions", "skills", "messages", "notes", "templates", "emergency", "reports", "equipment", "budget", "imports", "users", "school-setup", "activity"]);
-const PORTAL_ONLY = new Set(["family", "inbox", "preferences", "child"]);
+const STAFF_ONLY = new Set(["message", "delivery-log", "competition", "edition", "students", "student", "attendance", "record-skills", "approve-skills", "results", "squads", "squad", "flags", "competitions", "skills", "messages", "notes", "templates", "emergency", "reports", "equipment", "budget", "imports", "users", "school-setup", "activity"]);
+const PORTAL_ONLY = new Set(["family", "inbox", "preferences", "child", "consents"]);
 
 function ctx(): Ctx {
   const state = getState();
@@ -97,6 +103,13 @@ function renderView(c: Ctx, r: Route): { html: Safe; route: Route } {
     case "flags": return { html: flagsView(c), route: r };
     case "notes": return { html: notesView(c), route: r };
     case "messages": return { html: messagesView(c), route: r };
+    case "message": return { html: messageView(c, r.id!), route: r };
+    case "delivery-log": return { html: deliveryLogView(c), route: r };
+    case "templates": return { html: templatesView(c), route: r };
+    case "emergency": return { html: emergencyView(c), route: r };
+    case "consents": return { html: consentsView(c), route: r };
+    case "inbox": return { html: inboxView(c), route: r };
+    case "preferences": return { html: preferencesView(c), route: r };
     case "competitions": return { html: competitionsView(c), route: r };
     case "competition": return { html: competitionView(c, r.id!), route: r };
     case "edition": return { html: editionView(c, r.id!), route: r };
@@ -132,7 +145,8 @@ function shell(c: Ctx, r: Route, view: Safe): string {
   const isCur = (it: { route: string; matches?: string[] }) => it.route === r.name || !!it.matches?.includes(r.name) || (r.name === "student" && it.route === "students") || (r.name === "squad" && it.route === "squads") || ((r.name === "competition" || r.name === "edition") && it.route === "competitions");
   const pill = (it: { route: string; label: string; icon: never; count?: number; matches?: string[] }) => raw(`<a class="pill" href="#${it.route}"${isCur(it) ? ' aria-current="page"' : ""}>${icon(it.icon, 17).v}<span>${esc(it.label)}</span>${it.count ? `<span class="count" aria-label="${it.count} waiting">${it.count}</span>` : ""}</a>`);
   const nav = groups.map((g) => h`<div class="nav-group" role="group" ${g.label ? raw(`aria-label="${esc(g.label)}"`) : ""}>${g.label ? h`<span class="nl" aria-hidden="true">${g.label}</span>` : ""}<div class="pills">${g.items.map((it) => pill(it as never))}</div></div>`);
-  const personOpts = d.people.map((p) => `<option value="${p.id}"${p.id === me.id ? " selected" : ""}>${esc(p.name)} · ${esc(ROLE_SHORT[p.id] ?? p.roleLabel)}</option>`).join("");
+  const narrow = window.innerWidth < 600;
+  const personOpts = d.people.map((p) => `<option value="${p.id}"${p.id === me.id ? " selected" : ""}>${esc(narrow ? p.name.replace(/^Dr /, "").split(" ")[0] : p.name)} · ${esc(narrow ? (ROLE_SHORT[p.id] ?? p.roleLabel).split(/[ ,]/)[0] : (ROLE_SHORT[p.id] ?? p.roleLabel))}</option>`).join("");
   const unread = unreadOutbox(s);
   const waiting = s.queue.length;
   const offline = s.ui.noSignal;
@@ -259,8 +273,8 @@ function selfAssessSheet() {
     <form id="self-form" class="stack-v" onsubmit="return false">
       <div class="field"><label for="sa-skill">${ar ? "المهارة" : "Which skill?"}</label><select id="sa-skill" required>${raw(groups)}</select></div>
       <fieldset><legend>${ar ? "إلى أي مدى؟" : "How well can you do it?"}</legend><div class="stack-v" style="gap:8px">${[1, 2, 3, 4].map((l) => raw(`<label class="opt"><input type="radio" name="sa-level" value="${l}"${l === 3 ? " checked" : ""}><span><strong>${esc(ar ? ["ناشئ", "متطور", "متمكّن", "متقدّم"][l - 1] : LEVEL_NAMES[l])}</strong><br><span class="muted">${esc(ar ? ["أبدأ بإظهارها، مع مساعدة", "أُظهرها مع بعض الدعم", "أفعلها بثقة وبمفردي", "أفعلها بمستوى عالٍ وأستطيع مساعدة الآخرين"][l - 1] : help[l - 1])}</span></span></label>`))}</div></fieldset>
-      <div class="field"><label for="sa-note">${ar ? "ما الذي فعلته؟ (اختياري)" : "What did you do? (optional)"}</label><textarea id="sa-note" placeholder="${ar ? "مثال: أصلحت قراءة المستشعر دون مساعدة" : "e.g. I fixed the sensor reading without help"}"></textarea></div>
-      <div class="row">${btn(ar ? "حفظ" : "Save", { act: "self-save", kind: "primary", ic: "check" })}${btn(ar ? "إلغاء" : "Cancel", { act: "close-sheet" })}</div></form>`);
+      <div class="field"><label for="sa-note">${ar ? "الدليل: ما الذي فعلته؟" : "Evidence: what did you do?"}</label><textarea id="sa-note" placeholder="${ar ? "مثال: أصلحت قراءة المستشعر دون مساعدة" : "e.g. I fixed the sensor reading without help"}"></textarea></div>
+      <p class="small" role="alert" id="sa-msg"></p><div class="row">${btn(ar ? "إرسال إلى المدرّب" : "Send to my coach", { act: "self-save", kind: "primary", ic: "check" })}${btn(ar ? "إلغاء" : "Cancel", { act: "close-sheet" })}</div></form>`);
 }
 
 // ------------------------------------------------------------------------------------------ actions
@@ -293,6 +307,7 @@ function demoSheet() {
     <label class="switch" style="min-height:44px"><input type="checkbox" id="nosignal2" ${s.ui.noSignal ? raw("checked") : ""}><span>Simulate no signal${s.queue.length ? ` (${s.queue.length} waiting to sync)` : ""}</span></label>
     ${s.queue.length && !s.ui.noSignal ? btn("Sync now", { act: "sync-now", ic: "cloud" }) : ""}
     <button type="button" class="btn" data-act="ask-reset">${icon("reset", 16)}<span>Reset demo</span></button>
+    <p class="small"><strong>Viewing as ${esc(person().name)}</strong>, ${esc(ROLE_SHORT[person().id] ?? person().roleLabel)}.</p>
     <p class="small muted">${s.ui.noSignal ? "No signal: saving on this device." : "All changes saved."} Everything stays in this browser.</p></div>`);
 }
 
@@ -335,10 +350,7 @@ function decideConsent(id: string, yes: boolean) {
   if (!req) return;
   const kid = s.data.students.find((x) => x.id === req.studentId)!;
   const ed = s.data.editions.find((x) => x.id === req.editionId)!;
-  change(s, me, yes ? "Gave travel consent" : "Declined travel consent", `${kid.given} ${kid.family}`, () => {
-    req.status = yes ? "granted" : "declined";
-    s.data.consents.push({ id: nextId("cn"), studentId: kid.id, guardianId: req.guardianId, purpose: "travel", editionId: req.editionId, decision: yes ? "granted" : "declined", decidedOn: nowIso(), method: "parent_portal" });
-  }, ed.name);
+  change(s, me, yes ? "Gave travel consent" : "Declined travel consent", `${kid.given} ${kid.family}`, () => decideTravel(s, me, id, yes, nowIso()), ed.name);
   commit();
   closeSheet();
   render();
@@ -353,8 +365,9 @@ function saveSelfAssessment() {
   const code = ($("#sa-skill") as HTMLSelectElement).value;
   const level = Number((document.querySelector('input[name="sa-level"]:checked') as HTMLInputElement)?.value ?? 3) as 1 | 2 | 3 | 4;
   const note = ($("#sa-note") as HTMLTextAreaElement).value.trim();
+  if (!note) { const m = document.getElementById("sa-msg"); if (m) m.textContent = ctx().lang === "ar" ? "اكتب ما فعلته دليلًا على المهارة." : "Write what you did as evidence."; return; }
   const sk = s.data.skills.find((k) => k.code === code)!;
-  change(s, me, "Recorded a self-assessment", `${stu.given} ${stu.family}`, () => {
+  change(s, me, "Suggested a skill", `${stu.given} ${stu.family}`, () => {
     s.data.awards.push({ id: nextId("aw"), studentId: stu.id, skillCode: code, level, on: DEMO_TODAY, source: "self", status: "proposed", proposedBy: me.id, note: note || undefined });
   }, `${sk.parentEn}, level ${level}`);
   commit(); closeSheet(); render();
@@ -373,6 +386,7 @@ function wire() {
   });
   document.addEventListener("change", (e) => {
     const el = e.target as HTMLElement;
+    if ((el as HTMLElement).dataset?.input === "pref") { portalInput(el as HTMLInputElement, deps); return; }
     if ((el as HTMLElement).dataset?.input === "reqedit") { teacherInput(el as HTMLInputElement, deps, "reqedit", true); return; }
     if (el.id === "who") { const id = (el as HTMLSelectElement).value; setPersona(id); return; }
     if (el.id === "nosignal" || el.id === "nosignal2") {
@@ -388,9 +402,12 @@ function wire() {
     const c = ctx();
     if (teacherInput(el, deps, kind, false)) return;
     if (kind === "students") { (listFilters as Record<string, string>)[el.dataset.key!] = el.value; $("#student-rows").innerHTML = studentRows(c).v; }
+    if (kind === "dlog") { (dl() as Record<string, string>)[el.dataset.key!] = el.value; $("#dl-rows").innerHTML = deliveryLogRows(c).v; return; }
     if (kind === "log") { (logFilters as Record<string, string>)[el.dataset.key!] = el.value; $("#log-rows").innerHTML = activityRows(c).v; }
   });
   window.addEventListener("hashchange", () => { render({ top: true }); const v = document.getElementById("view"); v?.focus({ preventScroll: true }); });
+  let wasNarrow = window.innerWidth < 600;
+  window.addEventListener("resize", () => { const n = window.innerWidth < 600; if (n !== wasNarrow) { wasNarrow = n; render(); } });
   window.addEventListener("pagehide", flushSave);
   window.addEventListener("beforeunload", flushSave);
   subscribe(() => {});
