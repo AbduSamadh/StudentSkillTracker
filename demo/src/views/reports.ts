@@ -4,7 +4,7 @@ import { icon } from "../ui/icons";
 import { form } from "../ui/forms";
 import { currentSeasonId, mySquads, scopedStudents } from "../logic/access";
 import { fullName } from "../logic/summary";
-import { fmtDateTime } from "../logic/dates";
+import { fmtDateTime, halfTerm } from "../logic/dates";
 import { nowIso } from "../store";
 import { REPORTS, build, reportDef, type Params } from "../reports/builders";
 import { csvFiles, htmlFile, pdfBytes, sheetHtml } from "../reports/render";
@@ -20,12 +20,13 @@ export const clearFiles = () => { files.length = 0; };
 export const rf = () => form("rpt", { studentId: "", squadId: "", lang: "en", seasonId: "", messageId: "", from: "", to: "" });
 export const busy = { v: "" };
 
+const newestFirst = <T extends { releasedOn?: string; createdOn: string }>(a: T[]) => [...a].sort((x, y) => ((y.releasedOn ?? y.createdOn) < (x.releasedOn ?? x.createdOn) ? -1 : 1));
 export function paramsOf(c: Ctx): Params {
   const f = rf(); const d = c.data;
   const students = scopedStudents(d, c.me);
   const squads = c.me.role === "teacher" ? mySquads(d, c.me) : d.squads.filter((s) => s.seasonId === currentSeasonId(d));
-  const msgs = d.messages.filter((m) => d.deliveries.some((x) => x.messageId === m.id));
-  return { studentId: f.studentId || students.find((s) => s.id === "st-hamda")?.id || students[0]?.id, squadId: f.squadId || squads[0]?.id, lang: f.lang, seasonId: f.seasonId || currentSeasonId(d), messageId: f.messageId || msgs[0]?.id, from: f.from || undefined, to: f.to || undefined };
+  const msgs = newestFirst(d.messages.filter((m) => d.deliveries.some((x) => x.messageId === m.id)));
+  return { studentId: f.studentId || students.find((s) => s.id === "st-hamda")?.id || students[0]?.id, squadId: f.squadId || squads[0]?.id, lang: f.lang, seasonId: f.seasonId || currentSeasonId(d), messageId: f.messageId || msgs[0]?.id, from: f.from || halfTerm(c.today).start, to: f.to || c.today };
 }
 export const make = (c: Ctx, id: string, lang?: "en" | "ar"): Report => build(c.state, c.me, id, { ...paramsOf(c), ...(lang ? { lang } : {}) }, nowIso(), c.today);
 const allowed = (c: Ctx) => REPORTS.filter((r) => r.who.includes(c.me.role as never));
@@ -40,8 +41,8 @@ function paramControls(c: Ctx, id: string): Safe {
     ${def.params.includes("lang") ? sel("lang", "lang", "Language", [["en", "English"], ["ar", "العربية"]], f.lang) : ""}
     ${def.params.includes("squad") ? sel("squad", "squadId", "Squad", squads.map((s) => [s.id, s.name] as [string, string]), p.squadId ?? "") : ""}
     ${def.params.includes("season") ? sel("season", "seasonId", "Season", d.seasons.map((s) => [s.id, s.name] as [string, string]), p.seasonId ?? "") : ""}
-    ${def.params.includes("message") ? sel("message", "messageId", "Message", d.messages.filter((m) => d.deliveries.some((x) => x.messageId === m.id)).map((m) => [m.id, m.title] as [string, string]), p.messageId ?? "") : ""}
-    ${def.params.includes("range") ? h`<div class="field"><label for="rp-from-${id}">From</label><input id="rp-from-${id}" type="date" data-input="form" data-form="rpt" data-key="from" value="${f.from || ""}"></div><div class="field"><label for="rp-to-${id}">To</label><input id="rp-to-${id}" type="date" data-input="form" data-form="rpt" data-key="to" value="${f.to || ""}"></div>` : ""}</div>`;
+    ${def.params.includes("message") ? sel("message", "messageId", "Message", newestFirst(d.messages.filter((m) => d.deliveries.some((x) => x.messageId === m.id))).map((m) => [m.id, m.title] as [string, string]), p.messageId ?? "") : ""}
+    ${def.params.includes("range") ? h`<div class="field"><label for="rp-from-${id}">From</label><input id="rp-from-${id}" type="date" data-input="form" data-form="rpt" data-key="from" value="${p.from ?? ""}"></div><div class="field"><label for="rp-to-${id}">To</label><input id="rp-to-${id}" type="date" data-input="form" data-form="rpt" data-key="to" value="${p.to ?? ""}"></div>` : ""}</div>`;
 }
 const dlButtons = (c: Ctx, id: string, compact: boolean): Safe => {
   if (cap.state === "none") return h`<span class="small muted">Downloads are not available here. You can read the report on screen.</span>`;

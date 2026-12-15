@@ -221,6 +221,7 @@ function openSheet(title: string, body: Safe | string, id?: string) {
   dlg.className = "sheet";
   dlg.innerHTML = `<div ${rtl ? 'dir="rtl" lang="ar"' : ""}><div class="sheet-head"><h2 id="sheet-title">${esc(title)}</h2><button type="button" class="btn" data-act="close-sheet">${icon("x", 16).v}<span>${rtl ? "إغلاق" : "Close"}</span></button></div><div class="sheet-body" ${id ? `id="${id}"` : ""}>${body instanceof Safe ? body.v : body}</div></div>`;
   if (!dlg.open) dlg.showModal();
+  if (id === "welcome") { const hd = document.getElementById("sheet-title"); if (hd) { hd.tabIndex = -1; hd.focus({ preventScroll: true }); } }
 }
 const closeSheet = () => { const dlg = $<HTMLDialogElement>("#sheet"); if (dlg.open) dlg.close(); };
 

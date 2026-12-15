@@ -227,7 +227,8 @@ export function adminActions(D: Deps): Record<string, (el: HTMLElement) => void>
       const c = D.ctx(), s = getState();
       const data = buildSar(s, c.me, el.dataset.id!, nowIso());
       const text = JSON.stringify(data, null, 2);
-      const who = (data.student as { alias?: string }).alias ?? (el.dataset.id ?? "student");
+      const stu = data.student as { alias?: string; givenName?: string; familyName?: string };
+      const who = stu.alias ?? `${stu.givenName} ${stu.familyName}`;
       const name = `subject-access-${who.replace(/\s+/g, "-").toLowerCase()}-${c.today}.json`;
       change(s, c.me, "Exported everything held about a student", who, () => undefined, `${text.length} characters in ${data.tookMilliseconds} ms`);
       addFile(name, "subject-access", "Subject access export", "json", who, text);
