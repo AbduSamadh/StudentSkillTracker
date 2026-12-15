@@ -1,0 +1,326 @@
+/** Boot, router, shell and event wiring for the STEM skills tracker working model. */
+import type { Lang, Person } from "./types";
+import { change, commit, getState, load, nowIso, person, readStudentRecord, reset, sendToOutbox, subscribe, undoLast, flushSave, nextId, unreadOutbox } from "./store";
+import { DEMO_TODAY, fmtDate, fmtFull, fmtDateTime } from "./logic/dates";
+import { canOpenStudent, isStaff, scopedStudents } from "./logic/access";
+import { bottomItems, inFamilyView, navFor } from "./nav";
+import { SCENARIOS, PHASE_NAME, READY_NOW, scenarioById } from "./scenarios";
+import { Safe, esc, h, join, raw } from "./ui/h";
+import { btn, empty, notice, tag, wordmark } from "./ui/components";
+import { icon } from "./ui/icons";
+import { t } from "./ui/i18n";
+import { LEVEL_NAMES } from "./logic/readiness";
+import { teacherHome, adminHome, leaderHome, parentHome, studentHome } from "./views/home";
+import { listFilters, notFoundStudent, studentRows, studentsView } from "./views/students";
+import { chosenEdition, studentView, type Tab } from "./views/student";
+import { activityRows, activityView, childView, designSystem, logFilters, placeholder } from "./views/misc";
+import type { Ctx } from "./views/ctx";
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const app = () => $("#app");
+
+// ------------------------------------------------------------------------------------------ routing
+export interface Route { name: string; id?: string; tab?: Tab }
+const TAB_IDS = ["skills", "readiness", "next", "history", "goals", "consent"];
+export function parseRoute(hash: string): Route {
+  const raw = hash.replace(/^#/, "");
+  if (!raw) return { name: "home" };
+  const m = raw.match(/^student-(st-[a-z0-9]+?)(?:-(skills|readiness|next|history|goals|consent))?$/);
+  if (m) return { name: "student", id: m[1], tab: (m[2] as Tab) ?? "skills" };
+  const ch = raw.match(/^child-(st-[a-z0-9]+)$/);
+  if (ch) return { name: "child", id: ch[1] };
+  if (/^squad-sq-[a-z0-9]+$/i.test(raw)) return { name: "squad", id: raw.slice(6) };
+  return { name: raw };
+}
+const STAFF_ONLY = new Set(["students", "student", "attendance", "record-skills", "approve-skills", "results", "squads", "squad", "flags", "competitions", "skills", "messages", "notes", "templates", "emergency", "reports", "equipment", "budget", "imports", "users", "school-setup", "activity"]);
+const PORTAL_ONLY = new Set(["family", "inbox", "preferences", "child"]);
+
+function ctx(): Ctx {
+  const state = getState();
+  const me = person();
+  const parentish = me.role === "parent" || me.role === "student";
+  return { state, data: state.data, me, today: DEMO_TODAY, lang: parentish || me.alsoParent ? state.ui.lang : "en" };
+}
+
+let lastStudentRead: string | null = null;
+let firstRender = true;
+
+function homeView(c: Ctx): Safe {
+  switch (c.me.role) {
+    case "teacher": return teacherHome(c);
+    case "admin": return adminHome(c);
+    case "leader": return leaderHome(c);
+    case "parent": return parentHome(c);
+    case "student": return studentHome(c);
+  }
+}
+
+function renderView(c: Ctx, r: Route): { html: Safe; route: Route } {
+  const me = c.me;
+  const portalUser = me.role === "parent" || me.role === "student";
+  if (portalUser && STAFF_ONLY.has(r.name)) r = { name: "home" };
+  if (!portalUser && !me.alsoParent && PORTAL_ONLY.has(r.name)) r = { name: "home" };
+  if (me.role === "student" && PORTAL_ONLY.has(r.name)) r = { name: "home" };
+  switch (r.name) {
+    case "home": return { html: homeView(c), route: r };
+    case "family": return { html: parentHome(c), route: r };
+    case "students": return { html: studentsView(c), route: r };
+    case "student": {
+      if (!canOpenStudent(c.data, me, r.id!)) { lastStudentRead = null; return { html: notFoundStudent(c), route: r }; }
+      if (lastStudentRead !== r.id) { readStudentRecord(c.state, me, r.id!); lastStudentRead = r.id!; flushSave(); }
+      return { html: studentView(c, r.id!, r.tab!), route: r };
+    }
+    case "child": return { html: childView(c, r.id!), route: r };
+    case "activity": return { html: activityView(c), route: r };
+    case "design-system": return { html: designSystem(c), route: r };
+    default: return { html: placeholder(c, r.name), route: r };
+  }
+}
+
+// ------------------------------------------------------------------------------------------ shell
+const SOON = (id: string) => (READY_NOW.has(id) ? "" : "");
+void SOON;
+
+function shell(c: Ctx, r: Route, view: Safe): string {
+  const s = c.state, me = c.me, d = c.data;
+  const lang = c.lang;
+  const portalMode = me.role === "parent" || me.role === "student" || inFamilyView(me, r.name);
+  const rtl = portalMode && lang === "ar";
+  const groups = navFor(me, d, r.name, lang, c.today);
+  const bottom = bottomItems(groups);
+  const isCur = (it: { route: string; matches?: string[] }) => it.route === r.name || !!it.matches?.includes(r.name) || (r.name === "student" && it.route === "students") || (r.name === "squad" && it.route === "squads");
+  const pill = (it: { route: string; label: string; icon: never; count?: number; matches?: string[] }) => raw(`<a class="pill" href="#${it.route}"${isCur(it) ? ' aria-current="page"' : ""}>${icon(it.icon, 17).v}<span>${esc(it.label)}</span>${it.count ? `<span class="count" aria-label="${it.count} waiting">${it.count}</span>` : ""}</a>`);
+  const nav = groups.map((g) => h`<div class="nav-group" role="group" ${g.label ? raw(`aria-label="${esc(g.label)}"`) : ""}>${g.label ? h`<span class="nl" aria-hidden="true">${g.label}</span>` : ""}<div class="pills">${g.items.map((it) => pill(it as never))}</div></div>`);
+  const showLang = portalMode;
+  const scn = s.ui.scenario ? scenarioById(s.ui.scenario) : undefined;
+  const coach = scn && !s.ui.scenarioDismissed ? h`<div class="coach gutter" role="region" aria-label="Scenario ${scn.id}"><div class="wrap coach-in"><span class="cid">${scn.id}</span><strong>${scn.title}</strong><ol aria-label="Steps">${scn.steps.map((st, i) => h`<li><b>${i + 1}</b> ${st}</li>`)}</ol><span class="row">${btn("Done", { act: "scn-done", ic: "check", kind: "primary", sm: true })}${btn("Next scenario", { act: "scn-next", ic: "arrowRight", sm: true })}${btn("Close", { act: "scn-close", sm: true, ic: "x" })}</span></div></div>` : "";
+  const personOpts = d.people.map((p) => `<option value="${p.id}"${p.id === me.id ? " selected" : ""}>${esc(p.name)} (${esc(p.roleLabel)})</option>`).join("");
+  const unread = unreadOutbox(s);
+  const offline = s.ui.noSignal;
+  return `
+  <div class="demobar gutter"><div class="wrap"><span><strong>Working model with sample data.</strong> Everything stays in this browser. Demo date: ${esc(fmtFull(DEMO_TODAY).replace(/^(\w+) 0?(\d+)/, "$1 $2"))}.</span>
+    <label class="switch"><input type="checkbox" id="nosignal" ${offline ? "checked" : ""}><span>Simulate no signal</span></label><span class="sync-pill${offline ? " off" : ""}" role="status">${icon(offline ? "cloudOff" : "cloud", 15).v}${offline ? "No signal: saving on this device" : "All changes saved"}</span></div></div>
+  <header class="top gutter"><div class="wrap top-in">
+    ${wordmark(d.school.name.replace(" (demo)", "")).v}
+    <div class="top-tools">
+      <div class="who"><label for="who">Viewing as</label><select id="who" aria-describedby="who-role">${personOpts}</select></div>
+      ${showLang ? `<div class="chips" role="group" aria-label="Language"><button type="button" class="chip plain" data-act="lang" data-lang="en" aria-pressed="${lang === "en"}" lang="en">English</button><button type="button" class="chip plain" data-act="lang" data-lang="ar" aria-pressed="${lang === "ar"}" lang="ar">العربية</button></div>` : ""}
+      ${btn("Scenarios", { act: "open-scenarios", ic: "list", id: "btn-scenarios" }).v}
+      <button type="button" class="btn" data-act="open-outbox" id="btn-outbox">${icon("mail", 16).v}<span>Outbox</span>${unread ? `<span class="count" aria-label="${unread} unread">${unread}</span>` : ""}</button>
+      ${btn("Reset demo", { act: "ask-reset", ic: "reset", id: "btn-reset" }).v}
+    </div></div></header>
+  ${offline ? `<div class="offline-banner gutter" role="status"><div class="wrap">You are offline. Capture still works: changes are kept on this device and sync when the signal is back.</div></div>` : ""}
+  ${coach instanceof Safe ? coach.v : coach}
+  <div class="app-body gutter" ${rtl ? 'dir="rtl" lang="ar"' : ""}><div class="wrap layout">
+    <nav class="nav" aria-label="Main"><div class="nav-groups">${join(nav).v}</div></nav>
+    <div class="col"><main id="view" class="app-main" tabindex="-1">${view.v}</main>
+    <footer class="foot">${esc(d.school.name)} · school code ${esc(d.school.code)} · Season ${esc(d.seasons[d.seasons.length - 1].name)} · Sample data only. Nothing leaves this page.</footer></div></div>
+    <nav class="bottombar" aria-label="Quick links"><ul>${bottom.items.map((it) => `<li><a href="#${it.route}"${isCur(it) ? ' aria-current="page"' : ""}>${icon(it.icon, 22).v}<span>${esc(it.label.length > 14 ? it.label.split(" ").slice(-1)[0] : it.label)}</span>${it.count ? `<span class="count" aria-label="${it.count} waiting">${it.count}</span>` : ""}</a></li>`).join("")}${bottom.menu ? `<li><button type="button" data-act="open-menu" aria-haspopup="dialog">${icon("menu", 22).v}<span>Menu</span></button></li>` : ""}</ul></nav>
+  </div>`;
+}
+
+export function render() {
+  const c = ctx();
+  let r = parseRoute(location.hash);
+  const out = renderView(c, r);
+  r = out.route;
+  if (r.name !== "student") lastStudentRead = null;
+  app().innerHTML = shell(c, r, out.html);
+  document.documentElement.lang = "en";
+  if (!firstRender) { window.scrollTo(0, 0); }
+  firstRender = false;
+}
+
+// ------------------------------------------------------------------------------------------ sheets and toast
+function openSheet(title: string, body: Safe | string, id?: string) {
+  const dlg = $<HTMLDialogElement>("#sheet");
+  const c = ctx();
+  const rtl = (c.me.role === "parent" || c.me.role === "student") && c.lang === "ar";
+  dlg.className = "sheet";
+  dlg.innerHTML = `<div ${rtl ? 'dir="rtl" lang="ar"' : ""}><div class="sheet-head"><h2 id="sheet-title">${esc(title)}</h2><button type="button" class="btn" data-act="close-sheet">${icon("x", 16).v}<span>${rtl ? "إغلاق" : "Close"}</span></button></div><div class="sheet-body" ${id ? `id="${id}"` : ""}>${body instanceof Safe ? body.v : body}</div></div>`;
+  if (!dlg.open) dlg.showModal();
+}
+const closeSheet = () => { const dlg = $<HTMLDialogElement>("#sheet"); if (dlg.open) dlg.close(); };
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function toast(msg: string, o: { undo?: boolean } = {}) {
+  const el = $("#toast");
+  el.innerHTML = `<span>${esc(msg)}</span>${o.undo ? `<button type="button" class="btn" data-act="undo">Undo</button>` : ""}`;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, o.undo ? 9000 : 4500);
+}
+
+function scenariosSheet() {
+  const s = getState();
+  const groups = ["Teacher", "Programme admin", "School leader", "Parent", "Student"] as const;
+  const body = h`<p class="muted">Pick a scenario and Start. It switches to the right person, opens the right page and shows the steps along the top. Ticks are remembered in this browser.</p>
+    ${groups.map((g) => h`<section class="scn-group" aria-label="${g}"><h3>${g}</h3>${SCENARIOS.filter((x) => x.group === g).map((x) => h`<div class="scn${s.ui.ticks[x.id] ? " done" : ""}"><span class="sid">${x.id}</span><div class="sb"><strong>${x.title}</strong><span>${x.blurb}</span><span class="row mt-s">${READY_NOW.has(x.id) ? tag("Ready to walk", "ok", "circleCheck") : tag(`Opens in the ${PHASE_NAME[x.phase].toLowerCase()}`, "outline", "hourglass")}${s.ui.ticks[x.id] ? tag("Done", "ok", "check") : ""}</span></div>${btn("Start", { act: "start-scn", data: { id: x.id }, kind: READY_NOW.has(x.id) ? "primary" : "", ic: "play", sm: true })}</div>`)}</section>`)}`;
+  openSheet("Scenarios", body);
+}
+
+function outboxSheet() {
+  const s = getState();
+  const body = s.outbox.length ? h`<p class="muted">Everything the model would have sent: email, WhatsApp, SMS, portal messages and calendar links. Nothing leaves this page.</p>
+    ${s.outbox.map((o) => h`<article class="mail${o.read ? "" : " unread"}"><div class="row between"><strong>${o.subject}</strong>${tag(o.channel, "outline")}</div><p class="small muted">To ${o.to} · ${o.lang === "ar" ? "Arabic" : "English"} · ${fmtDateTime(o.at)} · ${o.status}</p><pre>${o.body}</pre></article>`)}`
+    : empty("Nothing sent yet", "When the model sends a message, an email, a WhatsApp or a calendar link, you read it here instead. Release a parent message to see one.");
+  openSheet("Outbox", body);
+  s.outbox.forEach((o) => (o.read = true));
+  commit();
+  render();
+}
+
+function resetSheet() {
+  openSheet("Reset the demo?", h`<p>This puts every student, message and setting back to the starting data and forgets the scenario ticks. It only affects this browser.</p><div class="row">${btn("Reset demo", { act: "do-reset", kind: "danger", ic: "reset" })}${btn("Cancel", { act: "close-sheet" })}</div>`);
+}
+
+function menuSheet() {
+  const c = ctx();
+  const groups = navFor(c.me, c.data, parseRoute(location.hash).name, c.lang, c.today);
+  openSheet(t(c.lang, "nav.menu"), h`${groups.map((g) => h`<section>${g.label ? h`<h3 class="eyebrow">${g.label}</h3>` : ""}<div class="pills" style="flex-direction:column;align-items:stretch">${g.items.map((it) => raw(`<a class="pill" data-act="nav-close" href="#${it.route}">${icon(it.icon, 18).v}<span>${esc(it.label)}</span>${it.count ? `<span class="count">${it.count}</span>` : ""}</a>`))}</div></section>`)}
+    <div class="row"><button type="button" class="btn" data-act="open-scenarios">${icon("list", 16).v}<span>Scenarios</span></button><button type="button" class="btn" data-act="open-outbox">${icon("mail", 16).v}<span>Outbox</span></button><button type="button" class="btn" data-act="ask-reset">${icon("reset", 16).v}<span>Reset demo</span></button></div>`);
+}
+
+function consentSheet(requestId: string) {
+  const c = ctx();
+  const s = getState();
+  const req = c.data.consentRequests.find((x) => x.id === requestId);
+  if (!req) return;
+  const ed = c.data.editions.find((e) => e.id === req.editionId)!;
+  const kid = c.data.students.find((x) => x.id === req.studentId)!;
+  const comp = c.data.competitions.find((x) => x.id === ed.competitionId)!;
+  const ar = c.lang === "ar";
+  const text = ar ? "أوافق على سفر طفلي برفقة طاقم المدرسة من وإلى الفعالية المحددة، باستخدام وسيلة نقل ترتّبها المدرسة." : "I agree that my child may travel with school staff to and from the named event, using transport arranged by the school.";
+  openSheet(ar ? "السفر إلى فعالية" : "Travel to an event", h`<div class="notice info">${icon("plane", 20)}<div class="nb"><strong>${ar ? comp.nameAr : ed.name}</strong>${ar ? kid.nameAr : `${kid.given} ${kid.family}`} · ${ar ? "" : fmtDate(ed.startsOn)} · ${ed.venue}</div></div><p>${text}</p>
+    <div class="row">${btn(ar ? "منح الموافقة" : "Give consent", { act: "consent-yes", data: { id: requestId }, kind: "primary", ic: "check" })}${btn(ar ? "رفض" : "Decline", { act: "consent-no", data: { id: requestId }, ic: "x" })}</div>`);
+  void s;
+}
+
+function selfAssessSheet() {
+  const c = ctx();
+  const ar = c.lang === "ar";
+  const stu = c.data.students.find((x) => x.id === c.me.studentId)!;
+  const help = ["Starting to show it, with help", "Shows it with some support", "Does it confidently on their own", "Does it at a high level and can help others"];
+  const groups = [...new Set(c.data.skills.map((k) => k.domain))].map((dom) => `<optgroup label="${esc(dom)}">${c.data.skills.filter((k) => k.domain === dom && (k.typicalYear ?? 1) <= stu.year + 2).map((k) => `<option value="${k.code}">${esc(ar ? k.parentAr : k.parentEn)}</option>`).join("")}</optgroup>`).join("");
+  openSheet(t(c.lang, "student.selfAssess"), h`<p class="muted">${t(c.lang, "student.selfAssessHint")}</p>
+    <form id="self-form" class="stack-v" onsubmit="return false">
+      <div class="field"><label for="sa-skill">${ar ? "المهارة" : "Which skill?"}</label><select id="sa-skill" required>${raw(groups)}</select></div>
+      <fieldset><legend>${ar ? "إلى أي مدى؟" : "How well can you do it?"}</legend><div class="stack-v" style="gap:8px">${[1, 2, 3, 4].map((l) => raw(`<label class="opt"><input type="radio" name="sa-level" value="${l}"${l === 3 ? " checked" : ""}><span><strong>${esc(ar ? ["ناشئ", "متطور", "متمكّن", "متقدّم"][l - 1] : LEVEL_NAMES[l])}</strong><br><span class="muted">${esc(ar ? ["أبدأ بإظهارها، مع مساعدة", "أُظهرها مع بعض الدعم", "أفعلها بثقة وبمفردي", "أفعلها بمستوى عالٍ وأستطيع مساعدة الآخرين"][l - 1] : help[l - 1])}</span></span></label>`))}</div></fieldset>
+      <div class="field"><label for="sa-note">${ar ? "ما الذي فعلته؟ (اختياري)" : "What did you do? (optional)"}</label><textarea id="sa-note" placeholder="${ar ? "مثال: أصلحت قراءة المستشعر دون مساعدة" : "e.g. I fixed the sensor reading without help"}"></textarea></div>
+      <div class="row">${btn(ar ? "حفظ" : "Save", { act: "self-save", kind: "primary", ic: "check" })}${btn(ar ? "إلغاء" : "Cancel", { act: "close-sheet" })}</div></form>`);
+}
+
+// ------------------------------------------------------------------------------------------ actions
+function setPersona(id: string, hash = "home") {
+  const s = getState();
+  const p = s.data.people.find((x) => x.id === id)!;
+  s.ui.personId = id;
+  if (p.role === "parent" || p.role === "student") s.ui.lang = p.lang;
+  else if (p.alsoParent) s.ui.lang = "en";
+  commit();
+  if (location.hash === `#${hash}`) render(); else location.hash = hash;
+}
+
+function startScenario(id: string) {
+  const sc = scenarioById(id)!;
+  const s = getState();
+  s.ui.scenario = id;
+  s.ui.scenarioDismissed = false;
+  closeSheet();
+  setPersona(sc.persona, sc.route);
+}
+
+const actions: Record<string, (el: HTMLElement) => void> = {
+  "close-sheet": closeSheet,
+  "open-scenarios": scenariosSheet,
+  "open-outbox": outboxSheet,
+  "open-menu": menuSheet,
+  "ask-reset": resetSheet,
+  "nav-close": closeSheet,
+  "do-reset": () => { closeSheet(); reset(); lastStudentRead = null; for (const k of Object.keys(chosenEdition)) delete chosenEdition[k]; location.hash = "#home"; render(); toast("The demo is back to its starting data."); },
+  undo: () => { const l = undoLast(); $("#toast").hidden = true; render(); if (l) toast(`Undone: ${l}`); },
+  lang: (el) => { getState().ui.lang = el.dataset.lang as Lang; commit(); render(); },
+  "start-scn": (el) => startScenario(el.dataset.id!),
+  "scn-done": () => { const s = getState(); if (s.ui.scenario) s.ui.ticks[s.ui.scenario] = true; s.ui.scenario = undefined; commit(); render(); toast("Scenario marked as done."); },
+  "scn-close": () => { const s = getState(); s.ui.scenario = undefined; commit(); render(); },
+  "scn-next": () => { const s = getState(); const i = SCENARIOS.findIndex((x) => x.id === s.ui.scenario); if (s.ui.scenario) s.ui.ticks[s.ui.scenario] = true; const nx = SCENARIOS[(i + 1) % SCENARIOS.length]; startScenario(nx.id); },
+  "pick-edition": (el) => { chosenEdition[el.dataset.student!] = el.dataset.edition!; render(); const b = document.querySelector(`[data-act="pick-edition"][data-edition="${el.dataset.edition}"]`) as HTMLElement | null; b?.focus(); },
+  "open-consent": (el) => consentSheet(el.dataset.id!),
+  "consent-yes": (el) => decideConsent(el.dataset.id!, true),
+  "consent-no": (el) => decideConsent(el.dataset.id!, false),
+  "open-self-assess": selfAssessSheet,
+  "self-save": saveSelfAssessment,
+  "ds-sheet": () => openSheet("A side sheet", h`<p>Forms open in a sheet: at the side on a laptop, from the bottom on a phone. It traps focus, closes with Escape and returns focus to the button that opened it.</p><div class="row">${btn("Close", { act: "close-sheet" })}</div>`),
+  "ds-toast": () => toast("Saved. You can undo this for a few seconds.", { undo: true }),
+};
+
+function decideConsent(id: string, yes: boolean) {
+  const s = getState();
+  const me = person();
+  const req = s.data.consentRequests.find((x) => x.id === id);
+  if (!req) return;
+  const kid = s.data.students.find((x) => x.id === req.studentId)!;
+  const ed = s.data.editions.find((x) => x.id === req.editionId)!;
+  change(s, me, yes ? "Gave travel consent" : "Declined travel consent", `${kid.given} ${kid.family}`, () => {
+    req.status = yes ? "granted" : "declined";
+    s.data.consents.push({ id: nextId("cn"), studentId: kid.id, guardianId: req.guardianId, purpose: "travel", editionId: req.editionId, decision: yes ? "granted" : "declined", decidedOn: nowIso(), method: "parent_portal" });
+  }, ed.name);
+  commit();
+  closeSheet();
+  render();
+  const ar = ctx().lang === "ar";
+  toast(yes ? (ar ? "شكرًا لكم. تم إبلاغ المدرسة." : "Thank you. The school has been told, and the teacher can see it.") : ar ? "تم تسجيل ردّكم." : "Your reply is recorded.", { undo: true });
+}
+
+function saveSelfAssessment() {
+  const s = getState();
+  const me = person();
+  const stu = s.data.students.find((x) => x.id === me.studentId)!;
+  const code = ($("#sa-skill") as HTMLSelectElement).value;
+  const level = Number((document.querySelector('input[name="sa-level"]:checked') as HTMLInputElement)?.value ?? 3) as 1 | 2 | 3 | 4;
+  const note = ($("#sa-note") as HTMLTextAreaElement).value.trim();
+  const sk = s.data.skills.find((k) => k.code === code)!;
+  change(s, me, "Recorded a self-assessment", `${stu.given} ${stu.family}`, () => {
+    s.data.awards.push({ id: nextId("aw"), studentId: stu.id, skillCode: code, level, on: DEMO_TODAY, source: "self", status: "proposed", proposedBy: me.id, note: note || undefined });
+  }, `${sk.parentEn}, level ${level}`);
+  commit(); closeSheet(); render();
+  toast(ctx().lang === "ar" ? "تم الحفظ. سيؤكّده مدرّبك قبل احتسابه." : "Saved. Your coach confirms it before it counts.", { undo: true });
+}
+
+// ------------------------------------------------------------------------------------------ events
+function wire() {
+  document.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+    if (el && actions[el.dataset.act!]) { e.preventDefault(); actions[el.dataset.act!](el); return; }
+    const dlg = $<HTMLDialogElement>("#sheet");
+    if (e.target === dlg) closeSheet();
+    const a = (e.target as HTMLElement).closest("a");
+    if (a && dlg.open && a.getAttribute("href")?.startsWith("#")) closeSheet();
+  });
+  document.addEventListener("change", (e) => {
+    const el = e.target as HTMLElement;
+    if (el.id === "who") { const id = (el as HTMLSelectElement).value; setPersona(id); return; }
+    if (el.id === "nosignal") { getState().ui.noSignal = (el as HTMLInputElement).checked; commit(); render(); ($("#nosignal") as HTMLInputElement).focus(); }
+  });
+  document.addEventListener("input", (e) => {
+    const el = e.target as HTMLInputElement | HTMLSelectElement;
+    const kind = el.dataset?.input;
+    if (!kind) return;
+    const c = ctx();
+    if (kind === "students") { (listFilters as Record<string, string>)[el.dataset.key!] = el.value; $("#student-rows").innerHTML = studentRows(c).v; }
+    if (kind === "log") { (logFilters as Record<string, string>)[el.dataset.key!] = el.value; $("#log-rows").innerHTML = activityRows(c).v; }
+  });
+  window.addEventListener("hashchange", () => { render(); const v = document.getElementById("view"); v?.focus({ preventScroll: true }); });
+  window.addEventListener("pagehide", flushSave);
+  window.addEventListener("beforeunload", flushSave);
+  subscribe(() => {});
+}
+
+function boot() {
+  load();
+  wire();
+  render();
+  void isStaff; void scopedStudents; void notice; void empty; void LEVEL_NAMES;
+}
+boot();
+export type { Person };

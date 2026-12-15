@@ -1,0 +1,20 @@
+{
+  "name": "skills-tracker-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/run.mjs",
+    "smoke": "node e2e/smoke.mjs"
+  },
+  "dependencies": {
+    "lucide": "1.91.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
+    "typescript": "5.9.3"
+  }
+}
