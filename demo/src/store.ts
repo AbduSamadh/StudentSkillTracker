@@ -76,8 +76,11 @@ export function readStudentRecord(s: State, actor: Person, studentId: string): S
   return st;
 }
 /** Run a change, record it in the Activity log, and keep one undo step. */
+export function markUndo(s: State, label: string) {
+  undoSnap = { label, json: JSON.stringify({ data: s.data, activity: s.activity, outbox: s.outbox, queue: s.queue, ledger: s.ledger }) };
+}
 export function change<T>(s: State, actor: Person, action: string, subject: string, fn: () => T, detail?: string): T {
-  undoSnap = { label: `${action}: ${subject}`, json: JSON.stringify({ data: s.data, activity: s.activity, outbox: s.outbox }) };
+  markUndo(s, `${action}: ${subject}`);
   const out = fn();
   logActivity(s, actor, action, subject, detail);
   return out;

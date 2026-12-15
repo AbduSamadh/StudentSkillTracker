@@ -22,9 +22,9 @@ export function levelPill(level: number, o: { ar?: boolean; word?: string } = {}
 }
 
 /** A 10 px bar with a threshold tick and the value as text. */
-export function meter(percent: number | null, threshold = 80, o: { big?: boolean; short?: boolean; label?: string } = {}): Safe {
+export function meter(percent: number | null, threshold: number | null = 80, o: { big?: boolean; short?: boolean; label?: string } = {}): Safe {
   if (percent === null) return h`<span class="muted small">No requirements yet</span>`;
-  return raw(`<span class="meter${o.big ? " big" : ""}${o.short ? " short" : ""}" style="--v:${percent};--t:${threshold}" role="img" aria-label="${esc(o.label ?? "Readiness")} ${percent}%, threshold ${threshold}%"><span class="meter-bar"><span class="meter-fill"></span><span class="meter-tick"></span></span><span class="meter-val">${percent}%</span></span>`);
+  return raw(`<span class="meter${o.big ? " big" : ""}${o.short ? " short" : ""}" style="--v:${percent};--t:${threshold ?? 0}" role="img" aria-label="${esc(o.label ?? "Readiness")} ${percent}%${threshold === null ? "" : `, threshold ${threshold}%`}"><span class="meter-bar"><span class="meter-fill"></span>${threshold === null ? "" : '<span class="meter-tick"></span>'}</span><span class="meter-val">${percent}%</span></span>`);
 }
 
 export function kpi(o: { icon: IconName; label: string; value: Safe | string; sub?: string; base?: string; caption?: string; tone?: number; href?: string; withheld?: boolean; small?: Safe | string; compact?: boolean }): Safe {

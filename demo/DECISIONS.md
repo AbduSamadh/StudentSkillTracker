@@ -12,3 +12,16 @@
 - **Unbuilt screens** show an explained placeholder naming the build that delivers them; every nav item and all 31 scenarios are listed and startable.
 - **Extras built early:** travel-consent dialog (P2), student self-assessment (S1), Activity log view with search.
 - **State** is stored whole in localStorage (about 400 KB) with a debounced write and an in-memory fallback; one undo step.
+
+# Decisions (Phase 2 and review fixes)
+
+- **Phone chrome** is one 30 px demo line (the whole bar opens the full note), a one-row top bar (mark, compact persona select, "Demo" button) and a one-line scenario strip: about 130 px with a scenario running. Scenarios, Outbox, Simulate no signal and Reset live in the Demo sheet. The language chips sit above the page on phones.
+- **Arabic mode** translates the demo bar, top bar buttons and footer, puts the whole page under `dir="rtl"`, and wraps squad names in `<bdi>`. The scenario coach strip stays English: it is for the presenter, not the parent.
+- **Persona select** reads "Name · Role" with a short role and is not truncated on laptops.
+- **Offline queue.** With "Simulate no signal" on, attendance registers and recorded skills wait in an on-device queue (in order, each with an idempotency key). Nothing is applied until sync, so readiness does not change while offline. Syncing applies them in order and records every key in a ledger, so replaying a key does nothing. Other actions (approve, results and so on) apply immediately even offline.
+- **A register** for a squad and date replaces the earlier one, using today's planned session when there is one.
+- **Dealt-with flags** stay quiet for 30 days unless they are cleared and raised again; Check again now re-runs the rules.
+- **Students to check on is scoped to the teacher's squads**, so Sara sees Yousef and Daniel sees Aarav. Admin and leader see both. T8 is walked as Sara.
+- **T10 (message drafting)** is built now because it was asked for: a compose wizard with a live check, drafts waiting for an approver, and personal handoffs for negative types. Preview, release and delivery are still the families build.
+- **Competition decline** removes the suggestion. Declined suggestions are not kept.
+- **Squad withdraw** keeps the student's record and results; they leave readiness and the squad list.

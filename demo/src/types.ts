@@ -184,6 +184,9 @@ export interface Result {
   flags: string[];
   releasedOn?: ISODate;
   recordedBy: string;
+  score?: number;
+  maxScore?: number;
+  feedback?: string;
 }
 
 export interface Asset {
@@ -445,6 +448,8 @@ export interface UiState {
   scenario?: string;
   scenarioDismissed?: boolean;
   noSignal: boolean;
+  step?: number;
+  coachOpen?: boolean;
 }
 
 export interface State {
@@ -454,4 +459,14 @@ export interface State {
   outbox: OutboxItem[];
   ui: UiState;
   seq: number;
+  /** Writes captured with no signal, waiting to sync, in order. */
+  queue: Write[];
+  /** Idempotency keys already applied. Replaying a key never changes anything. */
+  ledger: string[];
 }
+
+export interface AttendancePayload { squadId: string; date: ISODate; start: string; end: string; location: string; skillCodes: string[]; records: { studentId: string; status: AttendanceStatus }[] }
+export interface SkillPayload { studentIds: string[]; skillCode: string; level: Level; note?: string; on: ISODate }
+export type Write =
+  | { key: string; kind: "attendance"; actorId: string; at: ISODateTime; label: string; payload: AttendancePayload }
+  | { key: string; kind: "skill"; actorId: string; at: ISODateTime; label: string; payload: SkillPayload };

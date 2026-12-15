@@ -1,6 +1,6 @@
 import type { Dataset, Edition, Student } from "../types";
 import { Safe, esc, h, join, raw } from "../ui/h";
-import { avatar, domainChip, DOMAIN_ORDER, empty, eyebrow, levelPill, meter, notice, table, tag, TIER_LABEL } from "../ui/components";
+import { avatar, btn, domainChip, DOMAIN_ORDER, empty, eyebrow, levelPill, meter, notice, table, tag, TIER_LABEL } from "../ui/components";
 import { icon } from "../ui/icons";
 import { LEVEL_NAMES, FORMULA, earnedEvidence, readinessFor, type ReadinessLine, type ReadinessResult } from "../logic/readiness";
 import { competitionRecommendations, type Recommendation } from "../logic/recommendations";
@@ -196,8 +196,10 @@ function goalsTab(c: Ctx, s: Student): Safe {
   const d = c.data;
   const goals = d.goals.filter((g) => g.studentId === s.id);
   const ev = earnedEvidence(d.awards, s.id);
-  if (!goals.length) return empty("No goals set yet", "A goal is a skill and a level to aim for by a date. Coaches set them with the student.");
-  return h`<ul class="list">${goals.map((g) => { const k = d.skills.find((x) => x.code === g.skillCode)!; const now = ev.get(g.skillCode)?.level ?? 0; return h`<li class="edge d-${k.domain}" style="flex-wrap:wrap"><div class="li-main" style="min-width:min(100%,240px)"><strong>${k.name}</strong><span class="li-sub">${domainChip(k.domain, { size: "sm" })} Set by ${pname(c, g.setBy)} · aim for ${LEVEL_NAMES[g.targetLevel].toLowerCase()} by ${fmtDate(g.targetDate)}</span></div><div>${levelPill(now, { word: now ? undefined : "Not yet shown" })}<span class="small muted" style="display:block">now, aiming for ${LEVEL_NAMES[g.targetLevel]}</span></div>${tag(g.status === "open" ? "In progress" : g.status === "achieved" ? "Achieved" : "Dropped", g.status === "achieved" ? "ok" : "")}</li>`; })}</ul>`;
+  const canAdd = c.me.role === "teacher" || c.me.role === "admin";
+  const add = canAdd ? h`<div class="row mb">${btn("Add a goal", { act: "goal-add", data: { student: s.id }, ic: "target", kind: "primary", sm: true, id: "goal-add" })}</div>` : "";
+  if (!goals.length) return h`${add}${empty("No goals set yet", "A goal is a skill and a level to aim for by a date. Coaches set them with the student.")}`;
+  return h`${add}<ul class="list mt-s">${goals.map((g) => { const k = d.skills.find((x) => x.code === g.skillCode)!; const now = ev.get(g.skillCode)?.level ?? 0; return h`<li class="edge d-${k.domain}" style="flex-wrap:wrap"><div class="li-main" style="min-width:min(100%,240px)"><strong>${k.name}</strong><span class="li-sub">${domainChip(k.domain, { size: "sm" })} Set by ${pname(c, g.setBy)} · aim for ${LEVEL_NAMES[g.targetLevel].toLowerCase()} by ${fmtDate(g.targetDate)}</span></div><div>${levelPill(now, { word: now ? undefined : "Not yet shown" })}<span class="small muted" style="display:block">now, aiming for ${LEVEL_NAMES[g.targetLevel]}</span></div>${tag(g.status === "open" ? "In progress" : g.status === "achieved" ? "Achieved" : "Dropped", g.status === "achieved" ? "ok" : "")}${canAdd && g.status === "open" ? btn("Mark achieved", { act: "goal-done", data: { id: g.id }, sm: true, ic: "check" }) : ""}</li>`; })}</ul>`;
 }
 
 // ------------------------------------------------------------------------------------------ consent

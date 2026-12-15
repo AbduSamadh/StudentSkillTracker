@@ -41,10 +41,18 @@ async function walk(label, viewport, extra = {}) {
     const w = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, bw: document.body.scrollWidth, iw: window.innerWidth }));
     ok(w.sw <= w.iw && w.bw <= w.iw, `${label}/${name}: sideways scroll (scrollWidth ${w.sw}, body ${w.bw}, viewport ${w.iw})`);
   };
+  const phone = viewport.width < 760;
+  const demoTool = async (sel) => { if (phone) { await page.click("#btn-demo"); await page.waitForSelector("#sheet[open]"); await page.locator("#sheet " + sel).dispatchEvent("click"); } else await page.click(sel === "[data-act=open-scenarios]" ? "#btn-scenarios" : sel === "[data-act=open-outbox]" ? "#btn-outbox" : "#btn-reset"); };
+  const signal = async (off) => {
+    if (phone) { await page.click("#btn-demo"); await page.waitForSelector("#nosignal2"); await page.setChecked("#nosignal2", off); await page.keyboard.press("Escape"); }
+    else await page.setChecked("#nosignal", off);
+    await page.waitForTimeout(80);
+  };
+  const toastText = async () => (await page.locator("#toast").innerText());
   const start = async (id) => {
-    await page.click("#btn-scenarios");
+    await demoTool("[data-act=open-scenarios]");
     await page.waitForSelector("#sheet[open]");
-    await page.click(`[data-act="start-scn"][data-id="${id}"]`);
+    await page.locator(`[data-act="start-scn"][data-id="${id}"]`).dispatchEvent("click");
     await sheetClosed();
     await page.waitForTimeout(80);
   };
@@ -62,6 +70,11 @@ async function walk(label, viewport, extra = {}) {
   ok(/What needs doing/.test(t) && /Robotics A/.test(t) && /Robotics B/.test(t), `${label}/T1: home shows attention and squads`);
   ok(/Take attendance for Robotics A/.test(t), `${label}/T1: today's register is listed`);
   ok(await page.locator(".coach").isVisible(), `${label}/T1: coach-mark strip is shown`);
+  if (phone) {
+    const co = await page.locator(".coach").boundingBox();
+    ok(co.y + co.height <= 135, `${label}/T1: phone chrome with the scenario strip is at most 135px (${Math.round(co.y + co.height)})`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
   await noSideways("T1"); await shot("T1-teacher-home");
 
   // ---- students list
@@ -96,6 +109,164 @@ async function walk(label, viewport, extra = {}) {
   }
   const log = await page.evaluate(() => JSON.parse(localStorage.getItem("stem-skills-tracker-demo-v1") || "{}").activity?.filter((a) => a.action === "Viewed student record" && a.subject === "Hamda Al Falasi").length ?? 0);
   ok(log >= 1, `${label}/T7: reading the profile wrote an Activity log entry (${log})`);
+
+  // ======================================================================== Phase 2
+  // ---- T2 attendance, with and without signal
+  await start("T2");
+  await page.click('[data-act="att-squad"][data-id="sq-roboA"]');
+  await page.waitForSelector(".reg-row");
+  const rows = page.locator(".reg-row");
+  await rows.nth(1).locator('[data-status="absent"]').click();
+  await rows.nth(2).locator('[data-status="late"]').click();
+  ok(/Not present:\s*2 of 9/.test(await text()), `${label}/T2: counts who is not present`);
+  await shot("T2-attendance");
+  await page.click("#att-save");
+  await page.waitForSelector(".notice.ok");
+  ok(/Attendance saved for Robotics A/.test(await text()), `${label}/T2: register saved`);
+  await signal(true);
+  await page.click('[data-act="att-again"]'); await page.click('[data-act="att-squad"][data-id="sq-roboB"]'); await page.click("#att-save");
+  await page.waitForSelector(".notice.warn");
+  ok(/Saved on this device — 1 waiting to sync/.test(await text()), `${label}/T2: queued write says so`);
+  await page.click('[data-act="att-again"]'); await page.click('[data-act="att-squad"][data-id="sq-roboA"]'); await page.locator(".reg-row").nth(3).locator('[data-status="absent"]').click(); await page.click("#att-save");
+  await page.waitForSelector(".notice.warn");
+  ok(/2 waiting to sync/.test(await text()), `${label}/T2: two writes waiting`);
+  ok(/2 waiting to sync/.test(await page.locator("#sync-pill, #toast").first().innerText().catch(() => "") + await toastText()), `${label}/T2: pill or toast shows the count`);
+  await shot("T2-queued");
+  await signal(false);
+  ok(/Synced 2 changes/.test(await toastText()), `${label}/T2: syncs on reconnect (${await toastText()})`);
+  await noSideways("T2");
+
+  // ---- T3 record a skill
+  await start("T3");
+  await page.fill("#pk-record", "loops");
+  await page.click('[data-act="pick-skill"]');
+  await page.click('[data-act="rec-squad"][data-id="sq-roboA"]');
+  await page.locator('[data-act="rec-tap"]').nth(1).click();
+  await page.locator('[data-act="rec-tap"]').nth(2).click();
+  await shot("T3-record");
+  await page.click("#rec-save");
+  await page.waitForSelector("#view >> text=Readiness now");
+  ok(/Saved: .*for 2 students/.test(await text()), `${label}/T3: saved for two students`);
+  ok(/Undo/.test(await toastText()), `${label}/T3: toast offers Undo`);
+  await noSideways("T3");
+
+  // ---- T4 approve skills
+  await start("T4");
+  const n0 = await page.locator('[data-act="ap-tap"]').count();
+  ok(n0 >= 15, `${label}/T4: ${n0} suggestions wait`);
+  await page.locator('[data-act="ap-tap"]').first().click();
+  await page.click("#ap-reject");
+  ok((await page.locator('[data-act="ap-tap"]').count()) === n0 - 1, `${label}/T4: one rejected`);
+  await page.locator('select[data-input="aplevel"]').nth(1).selectOption("4");
+  await page.click('[data-act="ap-all"]');
+  await shot("T4-approve");
+  await page.click("#ap-approve");
+  ok(/Nothing waiting for approval/.test(await text()), `${label}/T4: all approved`);
+  await noSideways("T4");
+
+  // ---- T5 results
+  await start("T5");
+  await page.click('[data-act="rs-squad"][data-id="sq-roboA"]');
+  await page.fill("#rs-pl", "3");
+  await page.click('[data-act="rs-more"]');
+  await page.fill("#rb-programming", "4");
+  await shot("T5-result-form");
+  await page.click("#rs-save");
+  await page.waitForSelector("#view .notice.warn");
+  t = await text();
+  ok(/no performance index/i.test(t) && /suggested by the judges/.test(t), `${label}/T5: flag and rubric suggestions`);
+  await noSideways("T5"); await shot("T5-result-saved");
+
+  // ---- T6 squad readiness
+  await start("T6");
+  await page.waitForSelector("#view >> text=Shared gap list");
+  await page.click('[data-act="sq-pick"][data-edition="e-grc-cur"]');
+  t = await text();
+  ok(/Closing this would make 4 ready/.test(t) && /2 skills away/.test(t) && /Suggested focus/.test(t), `${label}/T6: gap list, clusters, focus`);
+  await noSideways("T6"); await shot("T6-squad-readiness");
+  await page.goto(page_url + "#squads"); await page.waitForSelector("h1");
+  ok(/Ready \d of 9/.test(await text()), `${label}/T6: squads list`);
+
+  // ---- T8 flags
+  await start("T8");
+  ok(/Yousef Al Mansoori/.test(await text()) && /The rule/.test(await text()), `${label}/T8: Yousef's flag with its rule`);
+  await shot("T8-flags");
+  await page.click('[data-act="flag-resolve"]');
+  await page.fill("#fl-note", "Talked to him");
+  await page.click('[data-act="flag-resolve-do"]');
+  ok(/Dealt with/.test(await text()) && /Talked to him/.test(await text()), `${label}/T8: marked as dealt with`);
+  await page.click("#fl-check");
+  ok(/Checked 160 students/.test(await page.locator("#fl-status").innerText()), `${label}/T8: checked again`);
+  await noSideways("T8");
+
+  // ---- T9 notes
+  await start("T9");
+  await page.click("#notes-write");
+  await page.waitForSelector('[data-act="note-approve"]');
+  await page.locator('[data-act="note-edit"]').first().click();
+  await page.fill("#ne-en", "Edited note about this half-term.");
+  await page.click('[data-act="note-save"]');
+  await page.locator('[data-act="note-approve"]').first().click();
+  await page.locator('[data-act="note-reject"]').first().click();
+  t = await text();
+  ok(/Edited note about this half-term/.test(t) && /Approved/.test(t) && /Not used/.test(t), `${label}/T9: edited, approved, left out`);
+  await noSideways("T9"); await shot("T9-notes");
+
+  // ---- goals on the profile (Hamda)
+  await page.goto(page_url + "#student-st-hamda-goals"); await page.waitForSelector("#goal-add");
+  await page.click("#goal-add"); await page.fill("#pk-goal", "teamwork"); await page.click('[data-act="pick-skill"]'); await page.click('[data-act="goal-save"]');
+  ok((await page.locator("#view .list > li").count()) >= 2, `${label}/goals: goal added`);
+  await page.locator('[data-act="goal-done"]').first().click();
+  ok(/Achieved/.test(await text()), `${label}/goals: marked achieved`);
+
+  // ---- T10 parent message
+  await start("T10");
+  await page.click("#msg-toggle");
+  await page.selectOption("#mg-t", "logistics");
+  await page.click('[data-act="msg-squad"][data-id="sq-roboA"]');
+  await page.waitForSelector("#view >> text=what");
+  ok(/Check: what/i.test(await text()), `${label}/T10: preview`);
+  await shot("T10-compose");
+  await page.click("#msg-save");
+  ok(/waits for an approver/i.test(await text()), `${label}/T10: saved as a draft`);
+  await page.click("#msg-toggle"); await page.selectOption("#mg-t", "attendance_concern"); await page.click('[data-act="msg-squad"][data-id="sq-roboA"]');
+  await page.selectOption("#mg-s", { index: 1 }); await page.click("#msg-save");
+  ok(/Prepared for personal sending/.test(await text()), `${label}/T10: attendance concern becomes a handoff`);
+  await noSideways("T10");
+
+  // ---- T11 suggest a competition and request kit (Daniel)
+  await start("T11");
+  await page.click("#comp-suggest"); await page.fill("#cs-n", "Inter-school Robotics Showcase"); await page.click('[data-act="comp-save"]');
+  await page.waitForSelector("#sheet:not([open])", { state: "attached" }).catch(() => {});
+  ok(/Suggested by teachers/.test(await text()), `${label}/T11: suggestion listed`);
+  await page.locator(".datecard").first().click();
+  await page.waitForSelector("#kit-request");
+  await page.click("#kit-request"); await page.fill("#kr-t", "Two laptops for the event"); await page.click('[data-act="kit-save"]');
+  ok(/Two laptops for the event/.test(await text()), `${label}/T11: kit request shown on the event`);
+  await noSideways("T11"); await shot("T11-edition");
+
+  // ---- A4 competitions (Omar)
+  await start("A4");
+  ok(/Suggested by teachers/.test(await text()), `${label}/A4: suggestions waiting`);
+  await page.locator('[data-act="comp-approve"]').first().click();
+  await shot("A4-competitions");
+  await page.locator('#view a[href^="#competition-c-"]').first().click();
+  await page.waitForSelector("#ed-add");
+  await page.click("#ed-add"); await page.fill("#ea-n", "Young Coders Cup 2027"); await page.fill("#ea-s", "2027-02-17"); await page.click('[data-act="ed-save"]');
+  await page.waitForSelector("#kit-request");
+  await page.selectOption("#ed-sq", { label: "Code Club" }).catch(() => {});
+  await page.click('[data-act="ed-enter"]');
+  await page.waitForSelector("#view >> text=Exam window");
+  ok(/Exam window: Term 2 assessments/.test(await text()), `${label}/A4: exam clash shown`);
+  await page.fill('[data-input="skillpick"]', "algorithm");
+  await page.locator('[data-act="pick-skill"]').first().click();
+  await page.click('[data-act="req-add"]');
+  ok(/Added for this event|Changed for this event/.test(await text()), `${label}/A4: requirement added`);
+  await noSideways("A4"); await shot("A4-edition");
+  await page.goto(page_url + "#edition-e-ai-cur"); await page.waitForSelector("#view >> text=Clashes");
+  ok(/entered in two events at once/.test(await text()), `${label}/A4: double booking shown`);
+
+  await page.selectOption("#who", "p-sara");
 
   // ---- admin desk and activity log
   await page.selectOption("#who", "p-omar");
@@ -134,11 +305,11 @@ async function walk(label, viewport, extra = {}) {
   await sheetClosed();
   t = await text();
   ok(/لا شيء بانتظار ردّكم/.test(t), `${label}/P2: the request leaves "needs your reply"`);
-  await page.click('button[data-act="lang"][data-lang="en"]');
+  await page.click('button[data-act="lang"][data-lang="en"] >> visible=true');
   t = await text();
   ok(/Your\s+children/.test(t) && await page.locator('.app-body[dir="rtl"]').count() === 0, `${label}/P6: switching to English turns the portal left to right`);
   await shot("P1-parent-home-en");
-  await page.click('button[data-act="lang"][data-lang="ar"]');
+  await page.click('button[data-act="lang"][data-lang="ar"] >> visible=true');
 
   // ---- S1 student
   await start("S1");
@@ -159,11 +330,11 @@ async function walk(label, viewport, extra = {}) {
   await noSideways("S2"); await shot("S2-portal-closed");
 
   // ---- shell: outbox, scenarios, reset, design system, menu on phones
-  await page.click("#btn-outbox");
+  await demoTool("[data-act=open-outbox]");
   await page.waitForSelector("#sheet[open]");
   ok(/Nothing sent yet/.test(await page.locator("#sheet").innerText()), `${label}: outbox empty state`);
   await shot("outbox"); await page.keyboard.press("Escape");
-  await page.click("#btn-scenarios"); await page.waitForSelector("#sheet[open]");
+  await demoTool("[data-act=open-scenarios]"); await page.waitForSelector("#sheet[open]");
   ok((await page.locator("#sheet .scn").count()) === 31, `${label}: scenarios drawer lists all ${await page.locator("#sheet .scn").count()} scenarios`);
   await shot("scenarios"); await page.keyboard.press("Escape");
   await page.goto(page_url + "#design-system");
@@ -172,12 +343,14 @@ async function walk(label, viewport, extra = {}) {
   await page.selectOption("#who", "p-sara");
   if (viewport.width < 860) {
     ok(await page.locator(".bottombar").isVisible(), `${label}: phone bottom bar`);
+    ok((await page.locator(".bottombar a").allInnerTexts()).every((t) => /^[A-Z]/.test(t.trim())), `${label}: bottom bar labels are capitalised`);
     await page.click('button[data-act="open-menu"]');
     await page.waitForSelector("#sheet[open]");
     await shot("menu"); await page.keyboard.press("Escape");
   }
-  await page.click("#btn-reset");
+  await demoTool("[data-act=ask-reset]");
   await page.waitForSelector("#sheet[open]");
+  if (phone) await page.click('#sheet [data-act="ask-reset"]').catch(() => {});
   await page.click('button[data-act="do-reset"]');
   await sheetClosed();
   ok(/reset|back to its starting data/i.test(await page.locator("#toast").innerText()), `${label}: reset demo`);

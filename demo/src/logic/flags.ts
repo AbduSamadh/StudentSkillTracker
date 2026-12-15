@@ -4,7 +4,7 @@
  * These are assessments of demonstrated skills and participation, never of personality.
  */
 import type { Dataset, Flag, FlagKind, Student } from "../types";
-import { addDays, fmtDate, monthLong, year } from "./dates";
+import { addDays, daysBetween, fmtDate, monthLong, year } from "./dates";
 import { earnedEvidence, effectiveRequirements } from "./readiness";
 
 export const ATTENDANCE_LOOKBACK = 6;
@@ -115,6 +115,8 @@ export function syncFlags(data: Dataset, today: string, idGen: () => string): Fl
     if (open) {
       open.rule = f.rule; open.explanation = f.explanation; open.facts = f.facts;
     } else {
+      // a flag a member of staff marked as dealt with stays quiet for 30 days
+      if (data.flags.some((x) => x.studentId === f.studentId && x.kind === f.kind && x.resolvedBy && x.resolvedBy !== "system" && x.resolvedOn && daysBetween(x.resolvedOn, today) <= 30)) continue;
       const flag: Flag = { id: idGen(), studentId: f.studentId, kind: f.kind, rule: f.rule, explanation: f.explanation, facts: f.facts, raisedOn: today };
       data.flags.push(flag);
       raised.push(flag);

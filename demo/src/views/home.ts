@@ -22,7 +22,7 @@ function upcomingList(c: Ctx, days = 30) {
   if (!list.length) return empty("No events in the next 30 days", "When an event is added with a date inside the next 30 days, it appears here.");
   return h`<ul class="list">${list.map((e) => {
     const comp = competitionOf(d, e);
-    return h`<li class="edge d-${comp.discipline}"><div class="li-main"><strong>${e.name}</strong><span class="li-sub">${fmtFull(e.startsOn)} · ${e.venue} · ${relDays(e.startsOn, c.today)}</span></div>${tag(TIER_LABEL[e.tier], "outline")}</li>`;
+    return h`<li class="edge d-${comp.discipline}"><div class="li-main"><strong>${e.name}</strong><span class="li-sub">${fmtFull(e.startsOn)} · ${e.venue}</span></div><span class="col-tags">${tag(relDays(e.startsOn, c.today), "accent")}${tag(TIER_LABEL[e.tier], "outline")}</span></li>`;
   })}</ul>`;
 }
 
@@ -72,7 +72,7 @@ function squadCardHtml(c: Ctx, s: ReturnType<typeof squadCard>): Safe {
     <div class="row between"><h3><a href="#squad-${sq.id}">${sq.name}</a></h3>${domainChip(sq.discipline)}</div>
     <p class="muted small mt-s">${plural(s.members.length, "student")}</p>
     ${ed ? h`<div class="mt"><p class="small muted">Next event</p><p><strong>${ed.name}</strong></p><p class="small muted">${fmtRange(ed.startsOn, ed.endsOn)} · ${relDays(ed.startsOn, c.today)}</p>
-      <div class="mt-s row"><span class="small">Ready ${s.ready} of ${s.total}</span>${meter(pct, 100, { label: "Share of the squad that is ready" })}</div></div>` : h`<p class="mt muted">No competition coming up</p>`}
+      <div class="mt-s row"><span class="small">Ready ${s.ready} of ${s.total}</span>${meter(pct, null, { label: "Share of the squad that is ready" })}</div></div>` : h`<p class="mt muted">No competition coming up</p>`}
     ${s.session ? h`<p class="small muted mt">Next session: ${fmtShort(s.session.date)}, ${s.session.start}, ${s.session.location}${s.session.date === c.today ? " (today)" : ""}</p>` : ""}
   </article>`;
 }
@@ -175,7 +175,7 @@ export function childCard(c: Ctx, s: Student, lang: Lang): Safe {
   const recent = [...ev].sort((a, b) => (a[1].on < b[1].on ? 1 : -1)).slice(0, 3);
   const skill = (code: string) => d.skills.find((k) => k.code === code)!;
   return h`<article class="panel portal-card" aria-labelledby="ch-${s.id}">
-    <div class="head">${raw(`<span class="avatar lg" aria-hidden="true">${(lang === "ar" && s.nameAr ? s.nameAr.split(" ")[0][0] : s.given[0])}</span>`)}<div><h2 id="ch-${s.id}"><a href="#child-${s.id}">${displayName(s, lang)}</a></h2><p class="muted small">${t(lang, "portal.year", { n: s.year })} · ${sqs.map((q) => q.name).join(", ") || "—"}</p></div></div>
+    <div class="head">${raw(`<span class="avatar lg" aria-hidden="true">${(lang === "ar" && s.nameAr ? s.nameAr.split(" ")[0][0] : s.given[0])}</span>`)}<div><h2 id="ch-${s.id}"><a href="#child-${s.id}">${displayName(s, lang)}</a></h2><p class="muted small">${t(lang, "portal.year", { n: s.year })} · ${sqs.length ? join(sqs.map((q) => h`<bdi>${q.name}</bdi>`), ", ") : "—"}</p></div></div>
     <div><p class="eyebrow">${t(lang, "portal.nextEvent")}</p>
       ${ed ? h`<p><strong>${lang === "ar" ? competitionOf(d, ed).nameAr : ed.name}</strong></p><p class="muted small">${fmtD(lang, ed.startsOn)} · ${lang === "ar" ? `بعد ${daysBetween(c.today, ed.startsOn)} يومًا` : relDays(ed.startsOn, c.today)}</p>` : h`<p class="muted">${t(lang, "portal.noNextEvent")}</p>`}</div>
     <div><p class="eyebrow">${t(lang, "portal.needsReply")}</p>

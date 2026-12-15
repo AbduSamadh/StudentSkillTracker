@@ -17,7 +17,7 @@ import { loadTaxonomy } from "./taxonomy";
 import { TEMPLATES } from "./reference";
 import { ARAB_BOYS, ARAB_FAMILIES, ARAB_GIRLS, FAMILIES, OTHER_BOYS, OTHER_FAMILIES, OTHER_GIRLS, arName } from "./names";
 
-export const SEED_VERSION = 1;
+export const SEED_VERSION = 2;
 const SCHOOL = { name: "Falcon Heights Academy (demo)", nameAr: "أكاديمية فالكون هايتس (تجريبية)", code: "demo" };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -530,5 +530,7 @@ export function buildSeed(): State {
     outbox: [],
     ui: { personId: "p-sara", lang: "en", ticks: {}, noSignal: false },
     seq: seq + 1000,
+    queue: [],
+    ledger: [],
   };
 }
