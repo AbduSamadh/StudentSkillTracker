@@ -11,7 +11,7 @@ import { addDays, DEMO_TIME, DEMO_TODAY, fmtDate, weekday, year } from "../logic
 import { performanceIndex } from "../logic/performance";
 import { syncFlags } from "../logic/flags";
 import { generateNotes } from "../logic/insights";
-import { renderTemplate } from "../logic/render";
+import { renderTemplate, msgVars, isolateLatin } from "../logic/render";
 import { Rng } from "./prng";
 import { loadTaxonomy } from "./taxonomy";
 import { TEMPLATES } from "./reference";
@@ -73,8 +73,8 @@ export function buildSeed(): State {
   // ---------------------------------------------------------------- people, seasons, windows
   const people = PERSONAS.map((p) => ({ ...p }));
   const seasons: Season[] = [
-    { id: "se-prev", name: "2025–26", startsOn: "2025-08-15", endsOn: "2026-07-15", budget: 48000 },
-    { id: "se-cur", name: "2026–27", startsOn: "2026-08-15", endsOn: "2027-07-15", budget: 60000 },
+    { id: "se-prev", name: "2025–26", startsOn: "2025-08-15", endsOn: "2026-07-15", budget: 48000, allocations: { entry_fee: 2500, kit: 16000, transport: 2000, cover: 1500, accommodation: 0, other: 3000 } },
+    { id: "se-cur", name: "2026–27", startsOn: "2026-08-15", endsOn: "2027-07-15", budget: 60000, allocations: { entry_fee: 6000, kit: 22000, transport: 4000, cover: 3000, accommodation: 12000, other: 5000 } },
   ];
   const examWindows: ExamWindow[] = [
     { id: "ex-1", name: "Term 2 assessments", startsOn: D(63), endsOn: D(67), years: [] },
@@ -120,6 +120,8 @@ export function buildSeed(): State {
     ed("e-eng-cur", "c-eng", "se-cur", `International Junior Engineering Olympiad ${year0 + 1}`, D(190), 3, { venue: "Doha", fee: 2400, expectedField: 120, yearMin: 10, yearMax: 13, regOpens: D(-10), regCloses: D(120) }),
   ];
 
+  const AR_ED: Record<string, [string, string]> = {"e-grc-prev": ["تحدي الخليج للروبوتات 2025 — التصفيات على مستوى الإمارة", "مركز دبي للمعارض"], "e-ycc-prev": ["كأس المبرمجين الصغار 2025", "عبر الإنترنت"], "e-sci-prev": ["معرض العلوم والهندسة المدرسي 2025", "قاعة المدرسة"], "e-scrim": ["تجربة تحدّي الخليج للروبوتات 2026", "قاعة المدرسة"], "e-grc-cur": ["تحدي الخليج للروبوتات 2026 — التصفيات على مستوى الإمارة", "مركز دبي للمعارض"], "e-grc-final": ["تحدي الخليج للروبوتات 2027 — النهائي الوطني", "المركز الوطني للمعارض في أبوظبي"], "e-ycc-cur": ["كأس المبرمجين الصغار 2026", "عبر الإنترنت"], "e-spr": ["سباق البرمجة المدرسي 2026", "مختبر الحاسوب 1"], "e-ai-cur": ["جائزة الابتكار الوطنية في الذكاء الاصطناعي 2027", "أبوظبي"], "e-des-cur": ["سباق التصميم بين المدارس 2027", "حي دبي للتصميم"], "e-sci-cur": ["معرض العلوم والهندسة المدرسي 2027", "قاعة المدرسة"], "e-eng-cur": ["الأولمبياد الدولي للهندسة للناشئين 2027", "الدوحة"]};
+  for (const e of editions) { const a = AR_ED[e.id]; if (a) { e.nameAr = a[0]; e.venueAr = a[1]; } }
   const requirements: Requirement[] = [];
   const reqs = (compId: string, items: [string, Level, number, boolean][], editionId: string | null = null) => {
     for (const [code, level, weight, core] of items) {
@@ -188,13 +190,14 @@ export function buildSeed(): State {
     if (rng.chance(0.3)) link(s, mkGuardian(`g-${pad(i + 1)}b`, `${rng.pick(OTHER_GIRLS)} ${family}`, lang, "email", `family${pad(i + 1)}b@family.example`, "parent", false));
     siblingPool.push(g);
   }
+  for (const g of guardians) if (!g.nameAr) { const [gv, ...rest] = g.name.split(" "); g.nameAr = arName(gv, rest.join(" ")); }
   // some families have stopped celebration messages (beat 10)
   rng.sample(guardians.filter((g) => g.id.startsWith("g-0")), 9).forEach((g) => g.optOuts.push("celebration"));
 
   // ---------------------------------------------------------------- consent
   const consents: Consent[] = [];
   const decided = iso(`${year0}-08-28`, "09:00");
-  const noMedia = new Set(["st-yousef"]);
+  const noMedia = new Set(["st-yousef"]); // keeps the random stream as it was; Yousef is granted consent below
   for (const s of students) {
     const yes = !noMedia.has(s.id) && (["st-hamda", "st-aarav", "st-saeed"].includes(s.id) || rng.chance(0.85));
     if (yes) consents.push({ id: nid("cn"), studentId: s.id, purpose: "media", decision: "granted", decidedOn: decided, method: "mis_import", version: 1, by: "School (MIS import)" });
@@ -212,6 +215,8 @@ export function buildSeed(): State {
     { id: "sq-codeP", name: "Code Club 2025–26", seasonId: "se-prev", discipline: "Coding", coachId: "p-daniel" },
     { id: "sq-sciP", name: "Science Fair Team 2025–26", seasonId: "se-prev", discipline: "Science", coachId: "p-priya" },
   ];
+  const AR_SQ: Record<string, string> = { "sq-roboA": "الروبوتات (أ) للكبار", "sq-roboB": "الروبوتات (ب) للصغار", "sq-code": "نادي البرمجة", "sq-ai": "مختبر الذكاء الاصطناعي", "sq-sci": "فريق معرض العلوم" };
+  for (const q of squads) q.nameAr = AR_SQ[q.id];
   const targetsOf: Record<string, string[]> = {
     "sq-roboA": ["e-grc-cur", "e-grc-final", "e-scrim"],
     "sq-roboB": ["e-grc-cur", "e-scrim"],
@@ -335,6 +340,11 @@ export function buildSeed(): State {
     }
   }
 
+  // Robotics B (and Yousef) all have media consent, so the first alias a leader sees is the one a parent creates (P3).
+  // The student without consent is the Science Fair member whose attendance has dropped, who shows up under an alias in reports.
+  for (const st of members["sq-roboB"]) if (!consents.some((x) => x.studentId === st.id && x.purpose === "media")) consents.push({ id: nid("cn"), studentId: st.id, purpose: "media", decision: "granted", decidedOn: decided, method: "mis_import", version: 1, by: "School (MIS import)" });
+  for (let i = consents.length - 1; i >= 0; i--) if (consents[i].studentId === weak.id && consents[i].purpose === "media") consents.splice(i, 1);
+
   // ---------------------------------------------------------------- results
   const results: Result[] = [];
   const mkResult = (editionId: string, squadId: string | undefined, entryName: string, studs: Student[], placement: number | null, field: number | null, by: string, o: { rubric?: Record<string, number>; awardTitle?: string; released?: boolean } = {}) => {
@@ -433,9 +443,15 @@ export function buildSeed(): State {
   const mkDelivery = (msgId: string, gid: string, studs: Student[], tplKey: string, vars: Record<string, string>, o: Partial<Delivery>): Delivery => {
     const g = guardians.find((x) => x.id === gid)!;
     const t = tplBy(tplKey);
-    const v = { guardian_name: g.name, child_name: studs[0].given, child_names: studs.map((s) => s.given).join(" and "), school_name: school, portal_link: portal, ...vars };
-    const other = g.lang === "ar" ? "en" : "ar";
-    const d: Delivery = { id: nid("dl"), messageId: msgId, guardianId: gid, studentIds: studs.map((s) => s.id), lang: g.lang, planned: g.channel, attempts: [], status: "pending", subject: renderTemplate(g.lang === "ar" ? t.subjectAr : t.subjectEn, v), body: renderTemplate(g.lang === "ar" ? t.bodyAr : t.bodyEn, v), subjectAlt: renderTemplate(other === "ar" ? t.subjectAr : t.subjectEn, v), bodyAlt: renderTemplate(other === "ar" ? t.bodyAr : t.bodyEn, v), ...o };
+    const ed = editions.find((e) => e.name === vars.edition_name);
+    const sqn = squads.find((q) => q.name === vars.squad_name);
+    const mk = (lang: "en" | "ar") => {
+      const v = msgVars({ lang, guardian: g, students: studs, edition: ed, squad: sqn, school: SCHOOL, extra: vars });
+      const subj = renderTemplate(lang === "ar" ? t.subjectAr : t.subjectEn, v), body = renderTemplate(lang === "ar" ? t.bodyAr : t.bodyEn, v);
+      return lang === "ar" ? { subject: isolateLatin(subj), body: isolateLatin(body) } : { subject: subj, body };
+    };
+    const mine = mk(g.lang), alt = mk(g.lang === "ar" ? "en" : "ar");
+    const d: Delivery = { id: nid("dl"), messageId: msgId, guardianId: gid, studentIds: studs.map((s) => s.id), lang: g.lang, planned: g.channel, attempts: [], status: "pending", subject: mine.subject, body: mine.body, subjectAlt: alt.subject, bodyAlt: alt.body, ...o };
     deliveries.push(d);
     return d;
   };
@@ -444,7 +460,7 @@ export function buildSeed(): State {
   messages.push(m1);
   for (const [gid, studs] of guardiansOf(members["sq-roboP"])) {
     const at = m1.releasedOn!;
-    mkDelivery(m1.id, gid, studs, "event_logistics", { edition_name: editions[0].name, event_date: fmtDate(editions[0].startsOn), venue: editions[0].venue, ...m1.variables }, { used: "email", attempts: ["email"], status: rng.chance(0.8) ? "read" : "delivered", sentAt: at, deliveredAt: at, openedAt: at });
+    mkDelivery(m1.id, gid, studs, "event_logistics", { edition_name: editions[0].name, ...m1.variables }, { used: "email", attempts: ["email"], status: "read", sentAt: at, deliveredAt: at, openedAt: at });
   }
   // M2: celebration to Robotics A families, with the mix of outcomes the delivery log has to explain (beat 10)
   const m2: Message = { id: "m2", type: "celebration", title: "Celebration: Robotics A, silver at the scrimmage", status: "completed", createdBy: "p-sara", createdOn: iso(D(-3), "16:10"), editionId: "e-scrim", squadIds: ["sq-roboA"], studentIds: members["sq-roboA"].map((s) => s.id), variables: { celebration_note: "Robotics A finished second of six at the GRC Practice Scrimmage, with the top programming score of the day.", celebration_note_ar: "حلّ فريق الروبوتات (أ) ثانيًا من بين ستة فرق في تجربة تحدّي الخليج للروبوتات، وحقّق أعلى درجة برمجة في اليوم." }, releasedBy: "p-omar", releasedOn: iso(D(-2), "08:05") };
@@ -458,7 +474,7 @@ export function buildSeed(): State {
     { attempts: [], status: "blocked_opt_out", error: "This family has stopped celebration messages." },
     { attempts: [], status: "blocked_consent", error: "A guardian withdrew programme-message consent after this message was scheduled." },
     { used: "whatsapp", attempts: ["whatsapp"], status: "read", sentAt: iso(D(-2), "08:06"), deliveredAt: iso(D(-2), "08:06"), openedAt: iso(D(-2), "12:30") },
-    { attempts: ["email"], status: "failed", error: "Email bounced: mailbox full." },
+    { attempts: ["email"], status: "failed", error: "Email address not found." },
     { used: "email", attempts: ["email"], status: "delivered", sentAt: iso(D(-2), "08:06"), deliveredAt: iso(D(-2), "08:08") },
   ];
   m2g.forEach(([gid, studs], i) => {
@@ -475,14 +491,15 @@ export function buildSeed(): State {
     const g = guardians.find((x) => x.id === gid)!;
     const vars = { edition_name: editions[3].name, result_summary: g.lang === "ar" ? "حلّت في المركز الرابع من بين ستة فرق" : "placed 4th of 6 teams", team_members: "" };
     const unread = gid === "g-falasi";
-    mkDelivery(m5.id, gid, studs, "result_notification", vars, { used: g.channel === "in_app" ? "email" : g.channel, attempts: [g.channel === "in_app" ? "email" : g.channel], status: unread ? "delivered" : rng.chance(0.6) ? "read" : "delivered", sentAt: iso(D(-3), "08:11"), deliveredAt: iso(D(-3), "08:11"), openedAt: unread ? undefined : iso(D(-3), "17:45") });
+    const readNow = rng.chance(0.6);
+    mkDelivery(m5.id, gid, studs, "result_notification", vars, { used: g.channel === "in_app" ? "email" : g.channel, attempts: [g.channel === "in_app" ? "email" : g.channel], status: unread ? "delivered" : readNow ? "read" : "delivered", sentAt: iso(D(-3), "08:11"), deliveredAt: iso(D(-3), "08:11"), openedAt: unread || !readNow ? undefined : iso(D(-3), "17:45") });
   }
   // M6 and M7: two more recent messages to one Robotics A family, so it has hit the weekly cap of three (beat 10, A1)
   const capRow = m2g.find(([gid]) => gid !== "g-falasi")!;
   const capG = capRow[0];
   for (const [mid, title, days] of [["m6", "Reminder: kit return after the scrimmage", -1], ["m7", "Logistics: scrimmage arrangements", -5]] as const) {
     messages.push({ id: mid, type: "logistics", title, status: "completed", createdBy: "p-sara", createdOn: iso(D(days - 1), "15:00"), squadIds: ["sq-roboA"], studentIds: capRow[1].map((s) => s.id), variables: { meet_time: "07:30", pickup_time: "16:30", kit_list: "School PE kit" }, releasedBy: "p-omar", releasedOn: iso(D(days), "08:10") });
-    mkDelivery(mid, capG, capRow[1], "event_logistics", { edition_name: editions[3].name, event_date: fmtDate(editions[3].startsOn), venue: editions[3].venue, meet_time: "07:30", pickup_time: "16:30", kit_list: "School PE kit" }, { used: "email", attempts: ["email"], status: "read", sentAt: iso(D(days), "08:11"), deliveredAt: iso(D(days), "08:11"), openedAt: iso(D(days), "12:00") });
+    mkDelivery(mid, capG, capRow[1], "event_logistics", { edition_name: editions[3].name, meet_time: "07:30", pickup_time: "16:30", kit_list: "School PE kit" }, { used: "email", attempts: ["email"], status: "read", sentAt: iso(D(days), "08:11"), deliveredAt: iso(D(days), "08:11"), openedAt: iso(D(days), "12:00") });
   }
   // a Robotics B family with no contact on file, and one that has stopped logistics messages (A1 preview)
   const b = [...guardiansOf(members["sq-roboB"]).entries()].filter(([gid]) => gid !== "g-falasi");

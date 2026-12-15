@@ -237,7 +237,7 @@ export function studentHome(c: Ctx): Safe {
         ${rec.recommended.length ? h`<ul class="list">${rec.recommended.map((r) => h`<li class="edge d-${competitionOf(d, r.edition).discipline}"><div class="li-main"><strong>${ar ? competitionOf(d, r.edition).nameAr : r.edition.name}</strong><span class="li-sub">${fmtD(lang, r.edition.startsOn)} · ${ar ? `الجاهزية ${r.readiness.percent}%` : `Readiness ${r.readiness.percent}%`}</span></div>${tag(ar ? "جاهز" : "Ready", "ok", "circleCheck")}</li>`)}</ul>` : h`<p class="muted">${t(lang, "student.noReady")}</p>`}
       </section>
       <section class="panel"><div class="panel-head"><h2>${t(lang, "student.almost")}</h2></div>
-        ${rec.almost.length ? h`<ul class="list">${rec.almost.map((r) => h`<li><div class="li-main"><strong>${ar ? competitionOf(d, r.edition).nameAr : r.edition.name}</strong><span class="li-sub">${ar ? r.reasonAr : r.reasonEn}</span></div></li>`)}</ul>` : h`<p class="muted">${t(lang, "student.noAlmost")}</p>`}
+        ${rec.almost.length ? h`<ul class="list">${rec.almost.map((r) => h`<li><div class="li-main"><strong>${ar ? competitionOf(d, r.edition).nameAr : r.edition.name}</strong><span class="li-sub">${ar ? r.reasonAr : r.reasonEn}</span></div></li>`)}</ul>` : h`<p class="muted">${ar ? "لا توجد مسابقات قريبة بعد. تظهر المسابقات الجديدة هنا عندما يضيفها مدرّبك." : "No competitions are close yet. New ones appear here when your coach adds them."}</p>`}
       </section>
     </div>
     <div class="section-title"><h2>${t(lang, "student.skillsConfirmed")}</h2><span class="tag">${ev.length}</span></div>

@@ -51,17 +51,17 @@ test("rule 6 (story): Year 13 girls in AI is a withheld cell", () => {
 // ---- Rule 7
 test("rule 7: a student without media consent is replaced by a stable alias", () => {
   const { data } = seed();
-  const yousef = data.students.find((s) => s.id === "st-yousef")!;
+  const noc = data.flags.find((f) => f.kind === "attendance")!.studentId;
+  const yousef = data.students.find((s) => s.id === noc)!;
   assert.equal(hasConsent(data, yousef, "media"), false);
   const hamda = data.students.find((s) => s.id === "st-hamda")!;
   assert.equal(hasConsent(data, hamda, "media"), true);
   const nm = new Namer(data);
   assert.equal(nm.name("st-hamda"), "Hamda Al Falasi");
-  const a = nm.name("st-yousef");
+  const a = nm.name(noc);
   assert.match(a, /^Student [0-9A-F]{4} \(no media consent\)$/);
-  assert.equal(a, nm.name("st-yousef"));
-  assert.equal(new Namer(data).name("st-yousef"), a, "the alias is the same in every document");
-  assert.equal(nm.name("st-yousef"), a, "same alias within one document");
+    assert.equal(new Namer(data).name(noc), a, "the alias is the same in every document");
+  assert.equal(nm.name(noc), a, "same alias within one document");
   assert.equal(nm.pseudonymised(), true);
 });
 test("rule 7: about 15% of the school has no media consent", () => {
@@ -78,7 +78,8 @@ test("rule 7: no generated text names a student without media consent", () => {
   assert.ok(/Student [0-9A-F]{4} \(no media consent\)/.test(text));
   assert.ok(text.includes("Aarav"), "students with consent are named");
   // free text that slipped a real name in is cleaned by redact()
-  const dirty = `Note about ${fullName(data.students.find((s) => s.id === "st-yousef")!)} and ${fullName(data.students.find((s) => s.id === "st-hamda")!)}.`;
+  const nocId = data.flags.find((f) => f.kind === "attendance")!.studentId;
+  const dirty = `Note about ${fullName(data.students.find((s) => s.id === nocId)!)} and ${fullName(data.students.find((s) => s.id === "st-hamda")!)}.`;
   assert.notDeepEqual(findLeaks(data, dirty), []);
   assert.deepEqual(findLeaks(data, nm.redact(dirty)), []);
   assert.ok(nm.redact(dirty).includes("Hamda Al Falasi"));

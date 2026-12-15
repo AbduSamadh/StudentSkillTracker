@@ -9,7 +9,7 @@ import { buildSeed, SEED_VERSION } from "./seed/build";
 
 const KEY = "stem-skills-tracker-demo-v1";
 let state: State = buildSeed();
-let undoSnap: { label: string; json: string } | null = null;
+let undoSnap: { label: string; json: string; by: string } | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 let memoryCopy: string | null = null; // fallback when localStorage is blocked
@@ -77,7 +77,7 @@ export function readStudentRecord(s: State, actor: Person, studentId: string): S
 }
 /** Run a change, record it in the Activity log, and keep one undo step. */
 export function markUndo(s: State, label: string) {
-  undoSnap = { label, json: JSON.stringify({ data: s.data, activity: s.activity, outbox: s.outbox, queue: s.queue, ledger: s.ledger }) };
+  undoSnap = { label, by: s.ui.personId, json: JSON.stringify({ data: s.data, activity: s.activity, outbox: s.outbox, queue: s.queue, ledger: s.ledger }) };
 }
 export function change<T>(s: State, actor: Person, action: string, subject: string, fn: () => T, detail?: string): T {
   markUndo(s, `${action}: ${subject}`);
@@ -85,8 +85,9 @@ export function change<T>(s: State, actor: Person, action: string, subject: stri
   logActivity(s, actor, action, subject, detail);
   return out;
 }
+export const clearUndo = () => { undoSnap = null; };
 export function undoLast(): string | null {
-  if (!undoSnap) return null;
+  if (!undoSnap || undoSnap.by !== state.ui.personId) return null;
   const snap = JSON.parse(undoSnap.json);
   Object.assign(state, snap);
   const label = undoSnap.label;

@@ -39,3 +39,26 @@
 - **Parent home** is a children switcher with one calm panel per child and no percentages. The progress story is built for the child's highest-tier upcoming event, and "what to bring" appears once a logistics message for the next event has been released.
 - **"Suggest a skill"** is the old self-assessment with a required evidence note, shown to the coach as "From student". Aarav's coach is Daniel, so it appears for Daniel.
 - **Downloads** use the platform when present and an `<a download>` link otherwise. The CSV has a UTF-8 byte order mark, and students without media consent appear under their alias.
+
+# Decisions (Phase 3 fixes and Phase 4)
+
+**Phase 3 review fixes**
+- **A toast belongs to its person.** Switching person or scenario step clears the toast and its Undo, and the undo snapshot records who made the change. Undo by anyone else says "There is nothing of yours to undo."
+- **Robotics B aliases were a seed accident**, not a code fault: five of nine members happened to have no media consent. Every Robotics B member now has media consent, so the page shows no alias until Saeed's withdrawal, then exactly one, the one his parent was told. The designed pseudonymised student is the attendance-flag student in Science.
+- **Delivery log** has a Message column (title and release date), newest message first, a status that is the furthest state reached, a detail that agrees with it, and a next step for every failed or blocked row. Failures vary (mailbox full, address not found, WhatsApp number not registered). The CSV is the rows on screen, and the toast names the filter.
+- **Arabic bodies** use the event's Arabic name, a translated venue and kit list, Arabic family-name spellings and full Arabic dates. Latin leftovers sit in `<bdi>` on screen and in Unicode isolates (U+2068 and U+2069) in text and CSV.
+
+**Phase 4**
+- **jsPDF 2.5.1 and jspdf-autotable 3.8.2 are bundled from npm** with exact pins. html2canvas, dompurify and canvg are stubbed in `build.mjs` and `test/run.mjs`. The autotable ES build is imported (`jspdf-autotable/es`): the CommonJS build lost its default export inside the bundle. The file grew from 457 KB to about 930 KB.
+- **One report model feeds four outputs.** Screen, PDF, CSV and HTML are all made from the same `Report`, so they cannot disagree. The student profile in Arabic is HTML only; its PDF is English with a line saying so.
+- **Complement rule in reports.** The cohort report publishes a year total, so if one gender's count is hidden because it is under 5, the other gender's count and share are hidden too, with that reason in the appendix. A test fails if a published total ever lets a hidden count be subtracted.
+- **Import is matched on school ID only.** The sample file has a "Class" column that is not recognised, so the page asks you to map it, then shows the dry run with three rows with errors (duplicate ID, year group 14, 31/02/2010). Apply skips error rows and writes one Activity entry with the counts. Leavers are marked left, not deleted.
+- **Equipment.** A kit that needs repair, or is already booked over the dates, cannot be issued. Returning kit as "needs repair" changes the asset, so it raises a flag and blocks the next issue.
+- **Budget.** Remaining is allocation minus spent minus committed. Lines waiting for the leader count for nothing until approved. A rejection must carry a note.
+- **Settings.** Every change is validated and written to the Activity log with old and new values. The suppression floors (20 and 5) cannot be lowered, and the form says why.
+- **Roles.** Only the leader changes a role, never their own, and only between staff roles. The programme admin can correct family contact details.
+- **Activity log scope.** The leader sees everything. The admin sees their own actions and the teachers'. Leader views of names are redacted to aliases.
+- **Subject access export** is a JSON file with the time it took shown on screen. For a leader, a student without media consent is exported under the alias, with name-like text removed.
+- **Downloads.** `window.claude.use("downloads")` is asked at the moment of the click. A declined save gives a quiet toast, "Try again in a moment" for rate limits, and nothing is retried. If the capability is null, the buttons are hidden and the page says the report can be read on screen. Without `window.claude` a Blob and `<a download>` is used.
+- **Welcome sheet** on a first visit with three walks and "Explore freely". It is remembered in `localStorage` inside try/catch, with an in-memory fallback. It does not open when the address already has a page in it.
+- **All 31 scenarios can be walked** from the drawer; the smoke test starts each, steps to the end and marks it done.

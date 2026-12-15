@@ -109,7 +109,7 @@ export function messageView(c: Ctx, id: string): Safe {
         <div class="kpis four mt-s">${kpiMini("Families", sm.total, "")}${kpiMini("Will be sent", sm.send, sm.oneAway ? `${sm.oneAway} one away from the weekly cap` : "")}${kpiMini("Held", sm.held + sm.throttled, `${sm.held} quiet hours, ${sm.throttled} weekly cap`)}${kpiMini("Not sent", sm.optOut + sm.consent + sm.noContact, `${sm.optOut} opted out, ${sm.consent} consent withdrawn, ${sm.noContact} no contact`)}</div>
         <div class="row mt"><div class="field"><label for="rel-when">If released</label><select id="rel-when" data-input="form" data-form="release" data-key="when" data-rerender="1"><option value="now"${f.when === "now" ? " selected" : ""}>Now (08:30)</option><option value="night"${f.when === "night" ? " selected" : ""}>Tonight at 21:15 (quiet hours)</option></select></div>
           <div class="chips" role="group" aria-label="Show">${[["all", "Everyone"], ["send", "Will be sent"], ["held", "Held"], ["blocked", "Not sent"]].map(([k, l]) => raw(`<button type="button" class="chip plain" data-act="rel-filter" data-f="${k}" aria-pressed="${f.filter === k}">${l}</button>`))}</div></div>
-        <div class="mt-s" id="gate-rows">${table({ caption: "Per family", head: [{ label: "Family" }, { label: "Students" }, { label: "Result" }, { label: "Why" }], rows: shownRows.map((r) => [h`<strong>${d.guardians.find((g) => g.id === r.guardianId)!.name}</strong><span class="small muted" style="display:block">${r.lang === "ar" ? "Arabic" : "English"} · ${r.channel ? CHANNEL_LABEL[r.channel] : "no channel"}</span>`, stu(r.studentIds), gateTag(r.status), r.reason + (r.oneAway && r.status === "send" ? " This will be their third message this week: one away from the cap." : "")]), rowClass: (i) => (shownRows[i].status === "send" ? "" : "gap-row") })}</div></section>
+        <div class="mt-s" id="gate-rows">${table({ caption: "Per family", head: [{ label: "Family" }, { label: "Students" }, { label: "Result" }, { label: "Why" }], rows: shownRows.map((r) => [h`<span class="fam-cell"><strong>${d.guardians.find((g) => g.id === r.guardianId)!.name}</strong><span class="small muted" style="display:block">${r.lang === "ar" ? "Arabic" : "English"} · ${r.channel ? CHANNEL_LABEL[r.channel] : "no channel"}</span></span>`, stu(r.studentIds), gateTag(r.status), r.reason + (r.oneAway && r.status === "send" ? " This will be their third message this week: one away from the cap." : "")]), rowClass: (i) => (shownRows[i].status === "send" ? "" : "gap-row") })}</div></section>
       <section class="panel mt"><div class="panel-head"><h2>3. Release</h2></div>
         ${approver ? h`${m.previewedAt ? notice("ok", "Previewed", `Previewed ${fmtDateTime(m.previewedAt)}.`) : notice("info", "Preview first", "Read both versions and the list above, then confirm you have previewed it.")}
           <div class="row mt">${!m.previewedAt ? btn("I have previewed it with the real families", { act: "msg-preview", data: { id: m.id }, ic: "eye", id: "msg-preview" }) : ""}${btn("Release under my name", { act: "msg-release-ask", data: { id: m.id }, kind: "primary", ic: "send", id: "msg-release", disabled: !m.previewedAt })}</div><p class="small muted mt-s">Your name, ${c.me.name}, is recorded as the person who released it.</p>`
@@ -121,27 +121,53 @@ export function messageView(c: Ctx, id: string): Safe {
   return h`${head}
     <section class="panel"><div class="panel-head"><h2>Released ${m.releasedOn ? fmtDateTime(m.releasedOn) : ""} by ${d.people.find((p) => p.id === m.releasedBy)?.name}</h2><span class="row">${pending ? btn("Simulate delivery", { act: "msg-simulate", data: { id: m.id }, ic: "play", id: "msg-simulate" }) : ""}${btn("Export delivery log (CSV)", { act: "dl-export", data: { id: m.id }, ic: "download", id: "dl-export" })}</span></div>
       <p class="small muted">${pending ? "Messages are marked sent. Simulate delivery moves them on to delivered, opened or failed, with WhatsApp falling back to email." : "Every family and what happened to it."}</p>
-      <div class="mt-s">${deliveryTable(c, dels, names)}</div></section>
+      <div class="mt-s">${deliveryTable(c, dels)}</div></section>
     <section class="panel mt"><div class="panel-head"><h2>What families read</h2></div>${previewBlock}</section>`;
 }
 const kpiMini = (l: string, n: number, sub: string) => h`<div class="kpi compact"><div class="l">${l}</div><div class="v">${n}</div>${sub ? h`<div class="base">${sub}</div>` : ""}</div>`;
 
-export function deliveryTable(c: Ctx, dels: Delivery[], _names?: Namer): Safe {
+const NEXT: Record<string, string> = { failed: "Try another channel or call the family.", no_contact: "Add a contact in Users and roles.", blocked_consent: "The family can switch programme messages back on in the parent portal.", blocked_opt_out: "They can switch this type back on under Contact preferences.", throttled: "It goes out when the family is under the weekly cap again." };
+/** What happened to a delivery, until when it waits, and what to do next. Always matches the status. */
+export function deliveryDetail(c: Ctx, x: Delivery): string {
+  const d = c.data; const m = d.messages.find((y) => y.id === x.messageId);
+  const g = d.guardians.find((y) => y.id === x.guardianId);
+  switch (x.status) {
+    case "pending": return m?.status === "manual_handoff" ? `Waiting for ${d.people.find((p) => p.id === m.createdBy)?.name ?? "the teacher"} to send it personally.` : "Waiting to be released.";
+    case "held_quiet_hours": return `Held for quiet hours, sends at ${(g?.quiet ?? { end: d.settings.quietEnd }).end}.`;
+    case "sent": return `Released ${x.sentAt ? x.sentAt.slice(11, 16) : ""}, waiting for delivery.`;
+    case "delivered": return `${x.error ? x.error + " " : ""}Delivered ${x.deliveredAt ? fmtDateTime(x.deliveredAt) : ""}${x.used ? " by " + CHANNEL_LABEL[x.used] : ""}.`;
+    case "read": return `Opened ${fmtDateTime(x.openedAt ?? x.deliveredAt ?? x.sentAt ?? "")}.`;
+    case "cancelled": return "Cancelled before it was sent.";
+    default: return `${x.error ?? STATUS_LABEL[x.status]} ${NEXT[x.status] ?? ""}`.trim();
+  }
+}
+export function deliveryTable(c: Ctx, dels: Delivery[], withMessage = false): Safe {
   const d = c.data;
   if (!dels.length) return empty("No deliveries match", "Try another message, status or word.");
-  return table({ caption: "Deliveries", head: [{ label: "Family" }, { label: "Students" }, { label: "Channel" }, { label: "Status" }, { label: "Detail" }],
-    rows: dels.map((x) => { const g = d.guardians.find((y) => y.id === x.guardianId)!; return [h`<strong>${g.name}</strong><span class="small muted" style="display:block">${x.lang === "ar" ? "Arabic" : "English"}</span>`, x.studentIds.map((i) => shown(c, d.students.find((s) => s.id === i)!, true)).join(", "), x.attempts.length > 1 ? `${x.attempts.map((a) => CHANNEL_LABEL[a]).join(" → ")}` : x.used ? CHANNEL_LABEL[x.used] : CHANNEL_LABEL[x.planned], statusTag(x.status), x.error ?? (x.openedAt ? `Opened ${fmtDateTime(x.openedAt)}` : x.deliveredAt ? `Delivered ${fmtDateTime(x.deliveredAt)}` : "")]; }),
+  return table({ caption: "Deliveries", head: [...(withMessage ? [{ label: "Message" }] : []), { label: "Family" }, { label: "Students" }, { label: "Channel" }, { label: "Status" }, { label: "Detail" }],
+    rows: dels.map((x) => { const g = d.guardians.find((y) => y.id === x.guardianId)!; const m = d.messages.find((y) => y.id === x.messageId);
+      const cells: (Safe | string)[] = [h`<strong>${g.name}</strong><span class="small muted" style="display:block">${x.lang === "ar" ? "Arabic" : "English"}</span>`, x.studentIds.map((i) => shown(c, d.students.find((s) => s.id === i)!, true)).join(", "), x.attempts.length > 1 ? `${x.attempts.map((a) => CHANNEL_LABEL[a]).join(" → ")}` : x.used ? CHANNEL_LABEL[x.used] : CHANNEL_LABEL[x.planned], statusTag(x.status), deliveryDetail(c, x)];
+      return withMessage ? [h`<a href="#message-${x.messageId}"><strong>${m?.title ?? ""}</strong></a><span class="small muted" style="display:block">${m?.releasedOn ? `Released ${fmtDateTime(m.releasedOn)}` : m ? `Written ${fmtDateTime(m.createdOn)}` : ""}</span>`, ...cells] : cells; }),
     rowClass: (i) => (["failed", "blocked_consent", "blocked_opt_out", "no_contact", "throttled", "held_quiet_hours"].includes(dels[i].status) ? "gap-row" : "") });
 }
 
 export function filteredDeliveries(c: Ctx): Delivery[] {
   const f = dl(); const q = f.q.trim().toLowerCase();
   const d = c.data;
-  return d.deliveries.filter((x) => (!f.msg || x.messageId === f.msg) && (!f.status || x.status === f.status) && (!q || `${d.guardians.find((g) => g.id === x.guardianId)?.name} ${x.subject}`.toLowerCase().includes(q))).sort((a, b) => ((b.sentAt ?? "") < (a.sentAt ?? "") ? -1 : 1));
+  const when = (x: Delivery) => { const m = d.messages.find((y) => y.id === x.messageId); return m?.releasedOn ?? m?.createdOn ?? ""; };
+  return d.deliveries.filter((x) => (!f.msg || x.messageId === f.msg) && (!f.status || x.status === f.status) && (!q || `${d.guardians.find((g) => g.id === x.guardianId)?.name} ${x.subject}`.toLowerCase().includes(q)))
+    .sort((a, b) => (when(b) < when(a) ? -1 : when(b) > when(a) ? 1 : (d.guardians.find((g) => g.id === a.guardianId)!.name < d.guardians.find((g) => g.id === b.guardianId)!.name ? -1 : 1)));
+}
+export function filterLabel(c: Ctx): string {
+  const f = dl(); const parts: string[] = [];
+  if (f.msg) parts.push(c.data.messages.find((m) => m.id === f.msg)?.title ?? "one message");
+  if (f.status) parts.push(`${STATUS_LABEL[f.status] ?? f.status} only`);
+  if (f.q.trim()) parts.push(`matching “${f.q.trim()}”`);
+  return parts.join(" · ");
 }
 export function deliveryLogRows(c: Ctx): Safe {
   const list = filteredDeliveries(c);
-  return h`<p class="small muted" role="status" aria-live="polite">Showing ${Math.min(list.length, 80)} of ${list.length} deliveries.</p>${deliveryTable(c, list.slice(0, 80))}`;
+  return h`<p class="small muted" role="status" aria-live="polite">Showing ${Math.min(list.length, 80)} of ${list.length} deliveries.</p>${deliveryTable(c, list.slice(0, 80), true)}`;
 }
 export function deliveryLogView(c: Ctx): Safe {
   const d = c.data, f = dl();

@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+// jsPDF can import these three lazily for features this model does not use (HTML to PDF, SVG, sanitising). They are stubbed out.
+const stubOptional = { name: "stub-optional", setup(b) { b.onResolve({ filter: /^(html2canvas|dompurify|canvg)$/ }, (a) => ({ path: a.path, namespace: "stub" })); b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export default undefined;", loader: "js" })); } };
 const js = (
   await build({
     entryPoints: [join(here, "src/main.ts")],
@@ -15,6 +17,7 @@ const js = (
     minify: true,
     legalComments: "none",
     loader: { ".csv": "text" },
+    plugins: [stubOptional],
   })
 ).outputFiles[0].text;
 const css = readFileSync(join(here, "src/tokens.css"), "utf8") + "\n" + readFileSync(join(here, "src/app.css"), "utf8");

@@ -54,7 +54,7 @@ export function navFor(me: Person, d: Dataset, route: string, lang: Lang, today:
     ].filter(Boolean) as NavItem[] },
     { label: "School setup", items: [
       c("manage_imports") && { route: "imports", label: "Import students", icon: "upload" },
-      c("manage_users") && { route: "users", label: "Users and roles", icon: "userCog" },
+      (c("manage_users") || c("manage_consent")) && { route: "users", label: "Users and roles", icon: "userCog" },
       c("manage_settings") && { route: "school-setup", label: "School settings", icon: "settings" },
       c("view_audit_own") && { route: "activity", label: "Activity log", icon: "history" },
     ].filter(Boolean) as NavItem[] },

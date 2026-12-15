@@ -10,6 +10,8 @@
     "smoke": "node e2e/smoke.mjs"
   },
   "dependencies": {
+    "jspdf": "2.5.1",
+    "jspdf-autotable": "3.8.2",
     "lucide": "1.91.0"
   },
   "devDependencies": {

@@ -93,10 +93,10 @@ export function simulateDelivery(s: State, messageId: string, at: string): { del
   for (const d of s.data.deliveries.filter((x) => x.messageId === messageId && x.status === "sent")) {
     const r = hash(d.id);
     const g = s.data.guardians.find((x) => x.id === d.guardianId)!;
-    if (r < 0.1) {
-      if (d.used === "whatsapp" && g.email) { d.attempts = ["whatsapp", "email"]; d.used = "email"; d.status = "delivered"; d.deliveredAt = at; d.error = "WhatsApp: not delivered. Sent by email instead."; out.fallback++; out.delivered++; }
-      else { d.status = "failed"; d.error = d.used === "email" ? "Email bounced: mailbox full." : "Not delivered: the number could not be reached."; out.failed++; }
-    } else if (r < 0.55) { d.status = "delivered"; d.deliveredAt = at; out.delivered++; }
+    if (r < 0.14) {
+      if (d.used === "whatsapp" && g.email && r < 0.07) { d.attempts = ["whatsapp", "email"]; d.used = "email"; d.status = "delivered"; d.deliveredAt = at; d.error = "WhatsApp number not registered. Sent by email instead."; out.fallback++; out.delivered++; }
+      else { d.status = "failed"; d.error = d.used === "email" ? (r < 0.105 ? "Email bounced: mailbox full." : "Email address not found.") : d.used === "whatsapp" ? "WhatsApp number not registered." : "Portal message could not be shown: no login."; out.failed++; }
+    } else if (r < 0.58) { d.status = "delivered"; d.deliveredAt = at; out.delivered++; }
     else { d.status = "read"; d.deliveredAt = at; d.openedAt = at; out.read++; }
   }
   const m = s.data.messages.find((x) => x.id === messageId);

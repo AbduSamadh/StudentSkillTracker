@@ -33,7 +33,7 @@ const cat = (lang: Lang, k: string) => T[lang].cat[k] ?? k;
 const fd = (lang: Lang, d: string) => (lang === "ar" ? fmtDateAr(d) : fmtDate(d));
 export const portalForm = () => form("portal", { child: "", open: "", alt: false, saved: "" });
 const first = (s: Student, lang: Lang) => (lang === "ar" && s.nameAr ? s.nameAr.split(" ")[0] : s.given);
-const evName = (c: Ctx, id: string, lang: Lang) => { const e = editionById(c.data, id); return lang === "ar" ? competitionOf(c.data, e).nameAr : e.name; };
+const evName = (c: Ctx, id: string, lang: Lang) => { const e = editionById(c.data, id); return lang === "ar" ? e.nameAr ?? competitionOf(c.data, e).nameAr : e.name; };
 const bdi = (t: string) => `<bdi>${esc(t)}</bdi>`;
 
 export function pickChild(c: Ctx): Student | undefined {
@@ -71,15 +71,15 @@ export function parentHome(c: Ctx): Safe {
     ${portalClosed ? h`<div class="mt">${notice("info", tx(lang, "closedLine", { name: first(kid, lang), y: d.settings.studentPortalMinYear }), "")}</div>` : ""}
     <div class="cols even mt">
       <section class="panel"><div class="panel-head"><h2>${tx(lang, "next")}</h2></div>
-        ${next ? h`<p><strong>${ar ? competitionOf(d, next).nameAr : next.name}</strong></p><p class="muted">${fd(lang, next.startsOn)} · ${tx(lang, "inDays", { n: daysBetween(c.today, next.startsOn) })} · ${raw(bdi(next.venue))}</p>
+        ${next ? h`<p><strong>${ar ? next.nameAr ?? competitionOf(d, next).nameAr : next.name}</strong></p><p class="muted">${fd(lang, next.startsOn)} · ${tx(lang, "inDays", { n: daysBetween(c.today, next.startsOn) })} · ${ar ? next.venueAr ?? next.venue : next.venue}</p>
           <p class="eyebrow mt">${tx(lang, "bring")}</p>${bringMsg ? h`<p>${bringMsg.variables.kit_list}</p><p class="small muted">${ar ? "الاجتماع" : "Meet"}: ${bringMsg.variables.meet_time} · ${ar ? "الاستلام" : "Pick-up"}: ${bringMsg.variables.pickup_time}</p>` : h`<p class="muted">${tx(lang, "noBring")}</p>`}` : h`<p class="muted">${ar ? "لا توجد مسابقة قادمة" : "No competition coming up"}</p>`}
-        <p class="small muted mt">${sqs.map((q) => `${q.name}`).join(" · ") ? raw(sqs.map((q) => bdi(q.name)).join(" · ")) : ""}</p></section>
+        <p class="small muted mt">${raw(sqs.map((q) => bdi(ar ? q.nameAr ?? q.name : q.name)).join(" · "))}</p></section>
       <section class="panel"><div class="panel-head"><h2>${tx(lang, "consents")}</h2><a href="#consents">${ar ? "كل الموافقات" : "All consents"}</a></div>
         <ul class="list">${[...reqs.map((r) => h`<li style="flex-wrap:wrap"><div class="li-main"><strong>${tx(lang, "travel", { event: evName(c, r.editionId, lang) })}</strong><span class="li-sub">${r.status === "open" ? tx(lang, "waiting") : r.status === "granted" ? tx(lang, "given") : tx(lang, "declined")}</span></div>${r.status === "open" ? btn(tx(lang, "respond"), { act: "open-consent", data: { id: r.id }, kind: "primary", sm: true }) : tag(r.status === "granted" ? tx(lang, "given") : tx(lang, "declined"), r.status === "granted" ? "ok" : "warn", r.status === "granted" ? "circleCheck" : "circleX")}</li>`),
           h`<li><div class="li-main"><strong>${tx(lang, "media")}</strong></div>${hasConsent(d, kid, "media") ? tag(tx(lang, "given"), "ok", "circleCheck") : tag(tx(lang, "notGiven"), "warn", "circleX")}</li>`]}</ul>
         ${open.length ? "" : h`<p class="small muted mt-s">${tx(lang, "nothing")}</p>`}</section></div>
     <section class="panel mt"><div class="panel-head"><h2>${tx(lang, "progress", { name: first(kid, lang) })}</h2></div>
-      ${res && focusEd ? h`<p style="font-size:18px">${tx(lang, "narrative", { name: first(kid, lang), n: secure, m: res.lines.length, event: ar ? competitionOf(d, focusEd).nameAr : focusEd.name })}</p>
+      ${res && focusEd ? h`<p style="font-size:18px">${tx(lang, "narrative", { name: first(kid, lang), n: secure, m: res.lines.length, event: ar ? focusEd.nameAr ?? competitionOf(d, focusEd).nameAr : focusEd.name })}</p>
         <div class="cols even mt"><div><p class="eyebrow">${tx(lang, "strengths")}</p><ul class="list">${strengths.map((l) => h`<li class="edge d-${l.req.skill.domain}"><div class="li-main"><strong>${lab(l.req.skill.code)}</strong></div><span class="tag ok">${T[lang].lv[l.earned]}</span></li>`)}</ul></div>
         <div><p class="eyebrow">${tx(lang, "steps")}</p>${gaps.length ? h`<ul class="list">${gaps.map((g) => h`<li class="edge d-${g.req.skill.domain}"><div class="li-main"><strong>${lab(g.req.skill.code)}</strong><span class="li-sub">${g.earned ? T[lang].lv[g.earned] : ar ? "لم تُظهَر بعد" : "not shown yet"}</span></div></li>`)}</ul>` : h`<p class="muted">${tx(lang, "noSteps")}</p>`}</div></div>` : h`<p class="muted">${ar ? "لا توجد فعالية قادمة لعرض التقدّم نحوها." : "There is no event coming up to show progress for."}</p>`}</section>`;
 }
@@ -92,7 +92,8 @@ export function consentsView(c: Ctx): Safe {
       const reqs = d.consentRequests.filter((r) => r.studentId === k.id);
       const media = latest(d, k.id, "media"); const mediaOn = hasConsent(d, k, "media");
       const comm = d.consents.filter((x) => x.studentId === k.id && x.purpose === "communications" && x.guardianId === c.me.guardianId).sort((a, b) => (a.decidedOn < b.decidedOn ? 1 : -1))[0];
-      const rec = (x?: { decidedOn: string; by?: string; version?: number }) => x ? h`<p class="small muted mt-s">${tx(lang, "record", { date: fd(lang, x.decidedOn.slice(0, 10)), by: x.by ?? c.me.name, v: x.version ?? 1 })}</p>` : "";
+      const byName = (by?: string) => { const who = by ?? c.me.name; if (!ar) return who; if (who === "School (MIS import)") return "المدرسة (استيراد من نظام المدرسة)"; const g = d.guardians.find((x) => x.name === who); return g?.nameAr ?? who; };
+      const rec = (x?: { decidedOn: string; by?: string; version?: number }) => x ? h`<p class="small muted mt-s">${tx(lang, "record", { date: fd(lang, x.decidedOn.slice(0, 10)), by: byName(x.by), v: x.version ?? 1 })}</p>` : "";
       return h`<section class="panel mt" aria-labelledby="cs-${k.id}"><h2 id="cs-${k.id}">${raw(bdi(displayName(k, lang)))} <span class="muted small">${tx(lang, "year", { n: k.year })}</span></h2>
         <ul class="list mt-s">
           ${reqs.map((r) => h`<li style="flex-wrap:wrap"><div class="li-main"><strong>${tx(lang, "travel", { event: evName(c, r.editionId, lang) })}</strong>${r.status !== "open" ? rec(d.consents.find((x) => x.studentId === k.id && x.purpose === "travel" && x.editionId === r.editionId)) : ""}</div>${r.status === "open" ? h`${tag(tx(lang, "waiting"), "warn", "hourglass")}${btn(tx(lang, "respond"), { act: "open-consent", data: { id: r.id }, kind: "primary", sm: true })}` : tag(r.status === "granted" ? tx(lang, "given") : tx(lang, "declined"), r.status === "granted" ? "ok" : "warn", r.status === "granted" ? "circleCheck" : "circleX")}</li>`)}
@@ -112,7 +113,7 @@ export function inboxView(c: Ctx): Safe {
     const body = alt ? cur.bodyAlt! : cur.body; const subj = alt ? cur.subjectAlt! : cur.subject;
     const bodyAr = alt ? cur.lang !== "ar" : cur.lang === "ar";
     return h`<header class="page-head"><button type="button" class="btn sm" data-act="inbox-back">${icon(ar ? "arrowRight" : "arrowLeft", 16)}<span>${tx(lang, "backList")}</span></button></header>
-      <article class="panel"><p class="eyebrow">${tx(lang, "from")} · ${cur.sentAt ? fmtDateTime(cur.sentAt) : ""}</p><div ${bodyAr ? raw('dir="rtl" lang="ar"') : raw('dir="ltr" lang="en"')}><h2>${subj}</h2><div class="mail mt-s"><pre style="font-size:16px;color:var(--text)">${body}</pre></div></div>
+      <article class="panel"><p class="eyebrow">${tx(lang, "from")} · ${cur.sentAt ? fmtDateTime(cur.sentAt) : ""}</p><div ${bodyAr ? raw('dir="rtl" lang="ar"') : raw('dir="ltr" lang="en"')}><h1 class="msg-h">${subj}</h1><div class="mail mt-s"><pre style="font-size:16px;color:var(--text)">${body}</pre></div></div>
         ${cur.bodyAlt ? h`<div class="row mt">${btn(alt ? (ar ? "عرض النسخة العربية" : "Show my language") : cur.lang === "ar" ? tx(lang, "original") : tx(lang, "other"), { act: "inbox-alt", ic: "languages", sm: true })}</div>` : ""}</article>`;
   }
   return h`<header class="page-head">${eyebrow(tx(lang, "title"))}<h1>${hl(tx(lang, "inbox"))}</h1><p>${tx(lang, "inboxIntro")}</p></header>

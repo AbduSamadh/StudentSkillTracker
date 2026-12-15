@@ -5,8 +5,8 @@ import { DEMO_TODAY, halfTerm } from "./logic/dates";
 import { NEGATIVE_TYPES, createMessage, audience, previewMessage, resolveAudience, setMediaConsent, approveTemplate } from "./logic/writes";
 import { gate, gateSummary, releaseMessage, simulateDelivery, sendEmergency, emergencyAudience, CHANNEL_LABEL } from "./logic/messaging";
 import { Namer, aliasOf } from "./logic/consent";
-import { saveFile, toCsv } from "./ui/download";
-import { mf, vars, kindOf, specOf, rel, releaseAt, filteredDeliveries, STATUS_LABEL } from "./views/messages";
+import { saveFile, toCsv, saveMessage } from "./ui/download";
+import { mf, vars, kindOf, specOf, rel, releaseAt, filteredDeliveries, filterLabel, deliveryDetail, STATUS_LABEL } from "./views/messages";
 import { em } from "./views/emergency";
 import { portalForm, tx } from "./views/portal";
 import { approveAward, checkFlagsAgain, recordResult, rejectAward, removeRequirement, resolveFlag, setRequirement, submitWrite, suggestCompetition } from "./logic/writes";
@@ -264,9 +264,9 @@ export function teacherActions(D: Deps): Record<string, (el: HTMLElement) => voi
       const c = D.ctx(); const d = c.data; const nm = new Namer(d);
       const list = el.dataset.id ? d.deliveries.filter((x) => x.messageId === el.dataset.id) : filteredDeliveries(c);
       const rows: unknown[][] = [["Message", "Family", "Students", "Language", "Channel planned", "Channel used", "Status", "Detail", "Sent", "Opened"]];
-      for (const x of list) { const g = d.guardians.find((y) => y.id === x.guardianId)!; rows.push([d.messages.find((m) => m.id === x.messageId)?.title, g.name, x.studentIds.map((i) => nm.name(i)).join("; "), x.lang, CHANNEL_LABEL[x.planned], x.used ? CHANNEL_LABEL[x.used] : "", STATUS_LABEL[x.status] ?? x.status, x.error ?? "", x.sentAt ?? "", x.openedAt ?? ""]); }
+      for (const x of list) { const g = d.guardians.find((y) => y.id === x.guardianId)!; rows.push([d.messages.find((m) => m.id === x.messageId)?.title, g.name, x.studentIds.map((i) => nm.name(i)).join("; "), x.lang, CHANNEL_LABEL[x.planned], x.used ? CHANNEL_LABEL[x.used] : "", STATUS_LABEL[x.status] ?? x.status, deliveryDetail(c, x), x.sentAt ?? "", x.openedAt ?? ""]); }
       const r = await saveFile("delivery-log.csv", toCsv(rows));
-      toast(r === "saved" || r === "fallback" ? `Delivery log exported: ${plural(list.length, "row")}.` : r === "unavailable" ? "Downloads are not available here. You can read the log on screen." : "The download was declined.");
+      toast(r === "saved" || r === "fallback" ? `Delivery log exported: ${plural(list.length, "row")}${!el.dataset.id && filterLabel(c) ? " · " + filterLabel(c) : ""}.` : saveMessage(r, ""));
     },
     "tpl-approve": (el) => { const c = D.ctx(), s = getState(); change(s, c.me, "Approved a template version", s.data.templates.find((t) => t.id === el.dataset.id)!.key.replace(/_/g, " "), () => { approveTemplate(s, c.me, el.dataset.id!, nowIso()); }); done(); toast("Approved. New messages use this wording; earlier ones keep theirs.", { undo: true }); },
     // ---------------------------------------------------------------- emergency

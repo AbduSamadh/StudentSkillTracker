@@ -55,6 +55,8 @@ export interface Season {
   startsOn: ISODate;
   endsOn: ISODate;
   budget: number;
+  /** Planned allocation per budget category for the season. */
+  allocations?: Record<string, number>;
 }
 
 export interface ExamWindow {
@@ -93,6 +95,8 @@ export interface Edition {
   competitionId: string;
   seasonId: string;
   name: string;
+  nameAr?: string;
+  venueAr?: string;
   tier: Tier;
   startsOn: ISODate;
   endsOn: ISODate;
@@ -122,6 +126,7 @@ export interface Requirement {
 export interface Squad {
   id: string;
   name: string;
+  nameAr?: string;
   seasonId: string;
   discipline: Domain;
   coachId: string; // person id

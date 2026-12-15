@@ -43,6 +43,9 @@ const withhold = (f: Figure, reason: string, rule: WithheldRule, min: number | n
   return f;
 };
 
+/** For a cell that is only hidden because its partner was: the reason is the complement rule. */
+export const forceWithhold = (f: Figure, reason: string): Figure => withhold(f, reason, "remainder", null);
+
 export function percent(num: number, den: number, lim: Partial<Limits> | undefined, o: { label: string; denominatorLabel?: string; applyBaseRule?: boolean; claim?: Figure["claim"] }): Figure {
   const L = limits(lim);
   const dl = o.denominatorLabel ?? "students";

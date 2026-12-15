@@ -20,3 +20,11 @@
 - Parent portal in Arabic and English, full RTL: children switcher, next event and what to bring, calm progress story, consents (travel with who, when and version; withdraw or give media consent with a plain-words explanation), inbox with the original, preferences (language, channel, quiet hours, opt-outs, emergency fixed on).
 - Student portal: suggest a skill with evidence; closed portal for Year 8 with who to ask; parent portal still works for Leen's family.
 - 70 unit tests (rules 8, 9, 10, 12 and channel fallback added). Smoke: 242 checks on desktop and phone.
+
+## Phase 3 fixes and Phase 4: Admin, reports and the tour
+- Fixes: toasts and Undo no longer cross persons; Robotics B alias root cause; delivery log Message column, waiting reasons, next steps and varied failures; Arabic message bodies; phone persona select fits in both directions; empty nav headings hidden; student bottom bar hidden when it has one link.
+- Reports: all nine, each as a view, PDF, CSV and standalone HTML, with parameters, who and when, a measured-versus-worked-out key and a withheld-figures appendix. "Your files" lists everything made in the visit with re-download.
+- PDF made in the browser with jsPDF and autotable bundled from npm (exact pins). Page n of N footers, repeated table heads, bar charts, ASCII-safe text.
+- Import (A3) with a sample file, column mapping, dry run by row and Apply to the Activity log; Equipment (A5); Budget (A6, L2) with a decision note; Users and roles and family contacts; School settings (A7) with floors; Activity log filters and CSV export; Subject access export (L5).
+- First-visit welcome sheet with three walks. All 31 scenarios walkable.
+- Complement rule applied in the cohort report. 90 unit tests.

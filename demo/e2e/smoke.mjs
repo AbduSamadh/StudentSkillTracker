@@ -1,7 +1,8 @@
 // Walks scenarios T1, T7, L1, P1, S1 and S2 against dist/ on a desktop and a phone viewport.
 // Fails on any console error or page error, and on sideways scroll. Screenshots go to e2e/shots/.
 import { chromium } from "playwright-core";
-import { readdirSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { readdirSync, existsSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -32,6 +33,7 @@ const browser = await chromium.launch({ executablePath: findChrome(), args: ["--
 async function walk(label, viewport, extra = {}) {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, ignoreHTTPSErrors: REAL_FONTS, ...extra });
   if (!REAL_FONTS) await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
+  if (!extra.welcome) await ctx.addInitScript(() => { try { localStorage.setItem("stem-skills-tracker-demo-welcome", "1"); } catch {} });
   const page = await ctx.newPage();
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`); });
@@ -397,17 +399,29 @@ async function walk(label, viewport, extra = {}) {
   await start("P2");
   t = await text();
   ok(await page.locator('.app-body[dir="rtl"]').count() === 1, `${label}/P2: consents page is right to left`);
-  ok(/Mariam Al Falasi/.test(await text()) && /نسخة النموذج 1/.test(await text()), `${label}/P2: consent records who and the form version`);
+  ok(/مريم الفلاسي/.test(await text()) && /نسخة النموذج 1/.test(await text()), `${label}/P2: consent records who and the form version`);
+  // toasts belong to the person who caused them
+  await page.selectOption("#who", "p-sara");
+  await page.goto(page_url + "#flags"); await page.waitForSelector("#fl-check");
+  await page.click("#fl-check");
+  ok(await page.locator("#toast").isVisible(), `${label}: a toast shows after an action`);
+  await page.selectOption("#who", "p-falasi");
+  ok(await page.locator("#toast").isHidden(), `${label}: switching person clears the toast and its Undo`);
+  await page.selectOption("#who", "p-mariam");
+  await page.goto(page_url + "#squad-sq-roboB"); await page.waitForSelector("h1");
+  const aliasCount = async () => new Set((await text()).match(/Student [0-9A-F]{4}/g) ?? []).size;
+  ok((await aliasCount()) === 0, `${label}/P3: Robotics B has no alias before the withdrawal`);
   await start("P3");
   await noSideways("P3"); await shot("P4-consents");
   await page.click("#wd-st-saeed");
   await page.waitForSelector("#media-withdraw-do");
-  ok(/Student [0-9A-F]{4}/.test(await page.locator("#sheet").innerText()), `${label}/P3: the parent is told the alias in plain words`);
+  const told = (await page.locator("#sheet").innerText()).match(/Student [0-9A-F]{4}|Student\s[0-9A-F]{4}/)?.[0] ?? "";
+  ok(told !== "", `${label}/P3: the parent is told the alias in plain words`);
   await page.click("#media-withdraw-do"); await sheetClosed();
   await page.selectOption("#who", "p-mariam");
   await page.goto(page_url + "#squad-sq-roboB"); await page.waitForSelector("h1");
   t = await text();
-  ok(/Student [0-9A-F]{4}/.test(t) && !/Saeed/.test(t), `${label}/P3: the leader sees Saeed under an alias`);
+  ok((await aliasCount()) === 1 && t.includes(told) && !/Saeed/.test(t), `${label}/P3: after the withdrawal Robotics B has exactly one alias, and it is the one the parent was told (${told})`);
   await noSideways("L-pseudonymised"); await shot("L3-pseudonymised");
   await page.goto(page_url + "#students"); await page.waitForSelector("#student-rows table");
   await page.fill("#f-q", "Saeed");
@@ -437,6 +451,186 @@ async function walk(label, viewport, extra = {}) {
   await page.selectOption("#who", "p-daniel");
   await page.goto(page_url + "#approve-skills"); await page.waitForSelector("h1");
   ok(/From student/.test(await text()), `${label}/S1: the suggestion shows in Approve skills as From student`);
+
+  // ---- the persona select never cuts a name off, for every persona and both directions
+  if (phone) {
+    for (const id of ["p-sara", "p-daniel", "p-priya", "p-omar", "p-mariam", "p-falasi", "p-garcia", "p-aarav", "p-leen"]) {
+      await page.goto(page_url + "#home"); await page.selectOption("#who", id); if (id === "p-priya") await page.goto(page_url + "#family");
+      for (const lang of id === "p-priya" || id.startsWith("p-fal") || id === "p-garcia" || id === "p-aarav" || id === "p-leen" ? ["en", "ar"] : ["en"]) {
+        if (lang === "ar") await page.click('button[data-act="lang"][data-lang="ar"] >> visible=true');
+        const m = await page.evaluate(() => { const sel = document.getElementById("who"); const cs = getComputedStyle(sel); const c = document.createElement("canvas").getContext("2d"); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; return [c.measureText(sel.options[sel.selectedIndex].text).width, sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22, sel.options[sel.selectedIndex].text]; });
+        ok(m[0] <= m[1], `${label}: persona select fits for ${id} (${lang}): "${m[2]}" needs ${Math.round(m[0])}px of ${Math.round(m[1])}px`);
+        if (lang === "ar") await page.click('button[data-act="lang"][data-lang="en"] >> visible=true');
+      }
+    }
+  }
+
+  // ======================================================================== Phase 4
+  const grab = async (sel) => { const [dl] = await Promise.all([page.waitForEvent("download"), page.locator(sel).first().click()]); const r = { name: dl.suggestedFilename(), buf: readFileSync(await dl.path()) }; await page.waitForTimeout(120); return r; };
+  const sheetClick = async (sel) => { await page.locator(`#sheet ${sel}`).first().dispatchEvent("click"); };
+  const pages4 = { imports: "p-omar", equipment: "p-omar", budget: "p-omar", users: "p-mariam", "school-setup": "p-omar", activity: "p-mariam", reports: "p-mariam" };
+  for (const [route, who] of Object.entries(pages4)) {
+    await page.selectOption("#who", who); await page.goto(page_url + "#" + route); await page.waitForSelector("#view h1");
+    ok(!/not built yet/.test(await text()), `${label}/${route}: screen is built`);
+    await noSideways(`phase4-${route}`);
+  }
+  if (!phone) {
+    // ---- A3 import
+    await page.locator('.coach [data-act="scn-close"]').first().dispatchEvent("click");
+    await page.selectOption("#who", "p-omar"); await page.goto(page_url + "#imports"); await page.waitForSelector("#imp-sample");
+    const sample = await grab("#imp-dl");
+    ok(sample.buf[0] === 0xef && sample.buf[1] === 0xbb && sample.buf[2] === 0xbf, `${label}/A3: sample CSV downloads with a byte order mark`);
+    await page.click("#imp-sample"); await page.waitForSelector("#map-0");
+    t = await text();
+    ok(/could not tell which column is Year group/i.test(t), `${label}/A3: the unmatched Class column asks for a mapping`);
+    ok(await page.locator("#imp-preview").count() === 0, `${label}/A3: no preview until the mapping is fixed`);
+    await page.selectOption("#map-4", "year_group"); await page.waitForSelector("#imp-preview");
+    const errRows = await page.locator("#imp-preview table >> nth=0").locator("tbody tr").count();
+    t = await page.locator("#imp-preview").innerText();
+    ok(errRows === 3, `${label}/A3: exactly three rows have errors (${errRows})`);
+    ok(/also on row/.test(t) && /year group .14./i.test(t) && /not a real date/.test(t), `${label}/A3: errors say the row and the plain reason`);
+    ok(/New students\s*\n?\s*3/i.test(t) && /Leavers/i.test(t) && /Guardian changes/i.test(t), `${label}/A3: preview counts new students, leavers and guardian changes`);
+    await page.waitForFunction(() => document.getElementById("toast").hidden, null, { timeout: 8000 }).catch(() => {});
+    await shot("A3-import-dryrun");
+    await page.click("#imp-apply"); await page.waitForSelector("text=Import applied");
+    await page.selectOption("#who", "p-omar"); await page.goto(page_url + "#activity"); await page.waitForSelector("#log-rows table");
+    ok(/Imported students/.test(await page.locator("#log-rows").innerText()), `${label}/A3: the import is in the Activity log`);
+
+    // ---- A5 equipment
+    await page.goto(page_url + "#equipment"); await page.waitForSelector("#eq-flags");
+    t = await text();
+    ok(/Rechargeable AA batteries/.test(t) && /reorder/i.test(t) && /service/i.test(t), `${label}/A5: reorder and service flags show`);
+    await page.click('button[data-act="eq-issue"]'); await page.waitForSelector("#sheet[open] input[name=eq-a]");
+    ok(await page.locator('#sheet input[name=eq-a][value="as-robo3"]').isDisabled(), `${label}/A5: a kit that needs repair cannot be issued`);
+    await page.locator('#sheet input[name=eq-a][value="as-robo2"]').check();
+    await sheetClick('[data-act="eq-issue-save"]'); await sheetClosed();
+    ok(/issued/.test(await page.locator("#toast").innerText()), `${label}/A5: kit issued`);
+    await page.locator('tr:has-text("Robotics kit #2") button[data-act="eq-return"]').click(); await page.waitForSelector("#rt-c");
+    await page.selectOption("#rt-c", "needs_repair"); await sheetClick('[data-act="eq-return-save"]'); await sheetClosed();
+    await page.waitForTimeout(80);
+    t = await text();
+    ok(/Robotics kit #2 needs repair/.test(t), `${label}/A5: returned as needs repair raises a flag`);
+    await shot("A5-equipment");
+
+    // ---- A6 budget, L2 decision
+    await page.goto(page_url + "#budget"); await page.waitForSelector("#bud-add");
+    await page.click("#bud-add"); await page.waitForSelector("#bd-d");
+    await page.fill("#bd-d", "Spare drive motors"); await page.fill("#bd-a", "750");
+    await sheetClick('[data-act="bud-save"]'); await sheetClosed();
+    ok(/Spare drive motors/.test(await page.locator("#waiting").innerText()), `${label}/A6: the new line waits for the leader`);
+    await page.selectOption("#who", "p-mariam"); await page.goto(page_url + "#budget"); await page.waitForSelector("#waiting");
+    await page.locator('#waiting li:has-text("Vision sensors") button[data-act="bud-decide"][data-yes="1"]').click(); await page.waitForSelector("#bdn");
+    await sheetClick('[data-act="bud-decide-save"]'); await sheetClosed();
+    await page.locator('#waiting li:has-text("Doha hotel") button[data-act="bud-decide"][data-yes="0"]').click(); await page.waitForSelector("#bdn");
+    await sheetClick('[data-act="bud-decide-save"]');
+    ok(/Say why/.test(await page.locator("#bdn-msg").innerText()), `${label}/L2: a rejection needs a note`);
+    await page.fill("#bdn", "Too early; ask again once the team is confirmed."); await sheetClick('[data-act="bud-decide-save"]'); await sheetClosed();
+    t = await text();
+    ok(/Rejected/.test(t) && /Too early/.test(t) && /Approved/.test(t), `${label}/L2: decisions and the note show`);
+    await shot("L2-budget");
+
+    // ---- A7 settings, users, activity filters and export
+    await page.selectOption("#who", "p-omar"); await page.goto(page_url + "#school-setup"); await page.waitForSelector("#set-minBasePercent");
+    await page.fill("#set-minBasePercent", "10"); await page.locator("#set-minBasePercent").dispatchEvent("change");
+    ok(/cannot go below 20/.test(await text()), `${label}/A7: the suppression base cannot go below 20`);
+    await page.fill("#set-minCell", "3"); await page.locator("#set-minCell").dispatchEvent("change");
+    ok(/cannot go below 5/.test(await text()), `${label}/A7: the smallest count cannot go below 5`);
+    await page.fill("#set-weeklyCap", "2"); await page.locator("#set-weeklyCap").dispatchEvent("change");
+    ok(/Messages per family per week/.test(await text()) && (await page.locator("#set-weeklyCap").inputValue()) === "2", `${label}/A7: a valid change is kept`);
+    await shot("A7-settings");
+    await page.goto(page_url + "#activity"); await page.waitForSelector("#log-rows table");
+    await page.selectOption("#log-area", "Settings and users");
+    t = await page.locator("#log-rows").innerText();
+    ok(/Changed a setting/.test(t) && /Messages per family per week/.test(t), `${label}/A7: the setting change is in the Activity log, with old and new`);
+    ok(!/Recorded attendance/.test(t), `${label}/A7: the area filter narrows the log`);
+    const csv = await grab("#log-export");
+    ok(csv.buf[0] === 0xef && /When,Who,Area/.test(csv.buf.toString("utf8")), `${label}/A7: Activity log exports as CSV with a byte order mark`);
+    ok(/rows? · Settings and users/.test(await page.locator("#toast").innerText()), `${label}/A7: the export toast names the filter`);
+    await page.selectOption("#log-area", "");
+    await page.selectOption("#who", "p-mariam"); await page.goto(page_url + "#users"); await page.waitForSelector("#role-p-daniel");
+    await page.selectOption("#role-p-daniel", "admin");
+    await page.goto(page_url + "#activity"); await page.waitForSelector("#log-rows table");
+    ok(/Changed a role/.test(await page.locator("#log-rows").innerText()), `${label}/A7: a role change is in the Activity log`);
+    await page.selectOption("#role-p-daniel", "teacher").catch(() => {});
+    await page.goto(page_url + "#users"); await page.waitForSelector("#role-p-daniel"); await page.selectOption("#role-p-daniel", "teacher");
+    await page.selectOption("#who", "p-omar"); await page.goto(page_url + "#users"); await page.waitForSelector("#ct-rows table");
+    ok(await page.locator("select[data-input=role]").count() === 0, `${label}/A7: the admin cannot change roles`);
+    await page.locator('#ct-rows button[data-act="ct-edit"]').first().click(); await page.waitForSelector("#ct-e");
+    await page.fill("#ct-e", "not-an-email"); await sheetClick('[data-act="ct-save"]');
+    ok(/does not look right/.test(await page.locator("#ct-msg").innerText()), `${label}/A7: a bad email address is refused`);
+    await page.fill("#ct-e", "fixed.address@family.example"); await sheetClick('[data-act="ct-save"]'); await sheetClosed();
+    ok(/Contact details saved/.test(await page.locator("#toast").innerText()), `${label}/A7: contact details can be corrected`);
+
+    // ---- L5 subject access export
+    await page.selectOption("#who", "p-mariam"); await page.goto(page_url + "#student-st-hamda"); await page.waitForSelector("#sar-btn");
+    const sar = await grab("#sar-btn");
+    const sarJson = JSON.parse(sar.buf.toString("utf8"));
+    ok(sarJson.subjectAccessExport && sarJson.student && typeof sarJson.tookMilliseconds === "number", `${label}/L5: the subject access export parses and records the time`);
+    await page.waitForSelector("#sar-took");
+    ok(/Done in \d+ ms/.test(await page.locator("#sar-took").innerText()), `${label}/L5: the time it took is shown`);
+    await shot("L5-sar"); await sheetClick('[data-act="close-sheet"]'); await sheetClosed();
+    const alias = await page.evaluate(() => { const st = JSON.parse(localStorage.getItem("stem-skills-tracker-demo-v1")); const ok2 = new Set(st.data.consents.filter((c) => c.purpose === "media" && c.decision === "granted" && !c.withdrawnOn).map((c) => c.studentId)); return st.data.students.find((s) => s.status === "active" && !ok2.has(s.id)); });
+    if (alias) {
+      await page.goto(page_url + "#student-" + alias.id); await page.waitForSelector("#sar-btn");
+      const s2 = await grab("#sar-btn"); const txt2 = s2.buf.toString("utf8");
+      ok(JSON.parse(txt2).subjectAccessExport.pseudonymised === true && !txt2.includes(alias.family), `${label}/L5: a student without media consent is exported under an alias for the leader (${alias.id} ${alias.family}: ${txt2.slice(Math.max(0, txt2.indexOf(alias.family) - 60), txt2.indexOf(alias.family) + 40).replace(/\n/g, " ")})`);
+      await sheetClick('[data-act="close-sheet"]'); await sheetClosed();
+    }
+
+    // ---- L4 reports: every report, every format, through the fallback path
+    const seen = new Set(); let pdfDone = 0;
+    mkdirSync(join(shots, "pdf"), { recursive: true });
+    for (const who of ["p-mariam", "p-omar", "p-sara"]) {
+      await page.selectOption("#who", who); await page.goto(page_url + "#reports"); await page.waitForSelector("article[id^=card-]");
+      if (who === "p-mariam") await shot("L4-reports");
+      const ids = await page.$$eval("article[id^=card-]", (els) => els.map((e) => e.id.slice(5)));
+      for (const id of ids) {
+        if (seen.has(id)) continue; seen.add(id);
+        const c1 = await grab(`#rpt-${id}-csv`); ok(c1.buf[0] === 0xef && c1.buf[1] === 0xbb && c1.buf[2] === 0xbf, `${label}/L4: ${id} CSV starts with a byte order mark`);
+        const h1 = await grab(`#rpt-${id}-html`); const hs = h1.buf.toString("utf8");
+        ok(!/<script[^>]*\ssrc=/i.test(hs) && /Withheld/i.test(hs) && /Measured/i.test(hs), `${label}/L4: ${id} HTML is self-contained, with the withheld and measured sections`);
+        const hrefs = [...hs.matchAll(/(?:href|src)="(https?:[^"]+)"/g)].map((m) => m[1]).filter((u) => !/fonts\.(googleapis|gstatic)\.com/.test(u));
+        ok(!hrefs.length, `${label}/L4: ${id} HTML has no external address except Google Fonts (${hrefs.join(",")})`);
+        const p1 = await grab(`#rpt-${id}-pdf`); ok(p1.buf.subarray(0, 4).toString() === "%PDF", `${label}/L4: ${id} PDF starts with %PDF`);
+        writeFileSync(join(shots, "pdf", `pdf-${id}.pdf`), p1.buf);
+        const r = spawnSync("/usr/local/bin/pdftoppm", ["-png", "-r", "70", "-f", "1", "-l", "1", "-singlefile", join(shots, "pdf", `pdf-${id}.pdf`), join(shots, `pdf-${id}`)]);
+        ok(r.status === 0, `${label}/L4: ${id} PDF page 1 renders`); pdfDone++;
+        const pages = spawnSync("pdfinfo", [join(shots, "pdf", `pdf-${id}.pdf`)]).stdout?.toString() ?? "";
+        ok(/Pages:\s+\d+/.test(pages), `${label}/L4: ${id} PDF opens and has pages`);
+        const ptxt = spawnSync("pdftotext", ["-layout", join(shots, "pdf", `pdf-${id}.pdf`), "-"]).stdout?.toString() ?? "";
+        ok(/Page 1 of \d+/.test(ptxt) && /Generated by/.test(ptxt) && /Withheld figures/.test(ptxt), `${label}/L4: ${id} PDF has page numbers, generated-by and the withheld appendix`);
+        await page.waitForTimeout(30);
+      }
+      await page.waitForTimeout(100);
+    }
+    ok(seen.size === 9, `${label}/L4: all nine reports are available across the three staff roles (${seen.size})`);
+    await page.selectOption("#who", "p-omar"); await page.goto(page_url + "#report-student-profile"); await page.waitForSelector("#report-sheet");
+    const ar = await grab("#rpt-student-profile-html-ar"); ok(/dir="rtl"/.test(ar.buf.toString("utf8")), `${label}/L4: the Arabic student profile is right to left`);
+    await page.goto(page_url + "#reports"); await page.waitForSelector("#your-files table");
+    ok((await page.locator("#your-files tbody tr").count()) >= 3, `${label}/L4: Your files lists what was generated`);
+    const again = await grab('#your-files button[data-act="rpt-again"]'); ok(again.buf.length > 0, `${label}/L4: a file can be downloaded again`);
+    await page.locator("#your-files").scrollIntoViewIfNeeded(); await shot("your-files");
+    await page.selectOption("#who", "p-mariam"); await page.goto(page_url + "#report-cohort-coverage"); await page.waitForSelector("#report-sheet");
+    t = await page.locator("#report-sheet").innerText();
+    ok(/withheld/i.test(t), `${label}/L5: the cohort coverage report shows withheld figures with a reason`);
+    await shot("L5-cohort-withheld");
+  }
+
+  // ---- every scenario can be walked from the drawer, start to finish
+  for (const sid of ["T1","T2","T3","T4","T5","T6","T7","T8","T9","T10","T11","A1","A2","A3","A4","A5","A6","A7","L1","L2","L3","L4","L5","P1","P2","P3","P4","P5","P6","S1","S2"]) {
+    await demoTool("[data-act=open-scenarios]"); await page.waitForSelector("#sheet[open]");
+    await page.locator(`[data-act="start-scn"][data-id="${sid}"]`).dispatchEvent("click"); await sheetClosed();
+    await page.waitForSelector("#view h1", { timeout: 4000 }).catch(() => {}); await page.waitForTimeout(40);
+    const body = await text();
+    ok(!/not built yet|not part of the model/i.test(body) && (await page.locator("#view h1").count()) > 0, `${label}/walk ${sid}: the first page is a real screen (${body.slice(0, 80).replace(/\n/g, " ")} | h1 ${await page.locator("#view h1").count()})`);
+    const n = await page.locator(".coach li").count();
+    for (let i = 1; i < n; i++) { await page.locator('.coach [data-act="scn-step"]').first().dispatchEvent("click"); }
+    await page.locator('.coach [data-act="scn-done"]').first().dispatchEvent("click"); await page.waitForTimeout(30);
+    await noSideways(`walk-${sid}`);
+  }
+  await page.waitForTimeout(500);
+  const ticked = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("stem-skills-tracker-demo-v1")).ui.ticks));
+  ok(ticked.length === 31, `${label}/walk: all 31 scenarios are ticked done (${ticked.length}: missing ${["T1","T2","T3","T4","T5","T6","T7","T8","T9","T10","T11","A1","A2","A3","A4","A5","A6","A7","L1","L2","L3","L4","L5","P1","P2","P3","P4","P5","P6","S1","S2"].filter((x) => !ticked.includes(x)).join(",")})`);
 
   // ---- shell: outbox, scenarios, reset, design system, menu on phones
   await demoTool("[data-act=open-outbox]");
@@ -475,8 +669,75 @@ async function walk(label, viewport, extra = {}) {
   await ctx.close();
 }
 
-await walk("desktop", { width: 1360, height: 860 });
-await walk("phone", { width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+if (!process.env.ONLY_CAP) {
+  await walk("desktop", { width: 1360, height: 860 });
+  await walk("phone", { width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+}
+// ---- the downloads capability: recorded, unavailable, declined and rate-limited
+async function capWalk(kind) {
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 } });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
+  await ctx.addInitScript((k) => {
+    try { localStorage.setItem("stem-skills-tracker-demo-welcome", "1"); } catch {}
+    window.__calls = []; window.__uses = 0; window.__k = k;
+    window.claude = { use: async (n) => { window.__uses++; if (n !== "downloads" || k === "null") return null;
+      return { save: async (o) => { window.__calls.push({ filename: o.filename, kind: o.data instanceof Blob ? "blob:" + o.data.type : typeof o.data, size: o.data instanceof Blob ? o.data.size : o.data.length }); if (k === "declined") { const e = new Error("declined"); e.code = "declined"; throw e; } if (k === "rate") { const e = new Error("rate"); e.code = "rate_limited"; throw e; } } }; } };
+  }, kind);
+  const page = await ctx.newPage(); const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); }); page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(page_url); await page.waitForSelector("#view h1");
+  await page.selectOption("#who", "p-omar"); await page.goto(page_url + "#reports"); await page.waitForSelector("article[id^=card-]", { timeout: 5000 }).catch(async () => { console.log("capWalk debug", kind, errors, (await page.locator("body").innerText()).slice(0, 400)); });
+  await page.waitForTimeout(150);
+  if (kind === "null") {
+    ok(await page.locator("#rpt-student-profile-pdf").count() === 0 && await page.locator("#rpt-student-profile-csv").count() === 0, "capability null: download buttons are hidden");
+    ok(/can still be read on screen|read the report on screen/i.test(await page.locator("#view").innerText()), "capability null: the page says the report can still be read on screen");
+    ok(await page.locator("#view-student-profile").count() === 1, "capability null: View still works");
+  } else {
+    await page.locator("#rpt-student-profile-csv").click(); await page.waitForTimeout(200);
+    await page.locator("#rpt-student-profile-pdf").click(); await page.waitForTimeout(800);
+    const calls = await page.evaluate(() => window.__calls);
+    if (kind === "ok") {
+      ok(calls.length === 2 && /^student-profile-.*\.csv$/.test(calls[0].filename) && /^student-profile-.*\.pdf$/.test(calls[1].filename), `capability: save() got the filenames (${calls.map((c) => c.filename)})`);
+      ok(/text\/csv/.test(calls[0].kind) || calls[0].kind === "string", `capability: CSV is sent as text (${calls[0].kind})`);
+      ok(/application\/pdf/.test(calls[1].kind), `capability: PDF is sent as a PDF blob (${calls[1].kind})`);
+    } else if (kind === "declined") {
+      ok(calls.length === 2, `capability declined: one attempt per click, no retry (${calls.length})`);
+      ok(/declined/i.test(await page.locator("#toast").innerText()), "capability declined: a quiet toast says so");
+    } else if (kind === "rate") {
+      ok(calls.length === 2, `capability rate limited: no automatic retry (${calls.length})`);
+      ok(/Try again in a moment/.test(await page.locator("#toast").innerText()), "capability rate limited: says try again in a moment");
+    }
+  }
+  ok(errors.length === 0, `capability ${kind}: no console errors (${errors.join("|")})`);
+  await ctx.close();
+}
+for (const k of (process.env.ONLY_CAP ? [process.env.ONLY_CAP] : ["ok", "null", "declined", "rate"])) await capWalk(k);
+
+// ---- the welcome sheet on a first visit
+for (const [label, viewport, extra] of [["desktop", { width: 1360, height: 860 }, {}], ["phone", { width: 390, height: 844 }, { isMobile: true, hasTouch: true }]]) {
+  const ctx = await browser.newContext({ viewport, ...extra });
+  await ctx.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
+  const page = await ctx.newPage(); const errors = [];
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); }); page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(page_url); await page.waitForSelector("#sheet[open]");
+  const wt = await page.locator("#sheet").innerText();
+  ok(/Who do you want to be/.test(wt) && /Teacher|teacher/.test(wt) && /school leader/i.test(wt) && /Arabic/.test(wt) && /Explore freely/.test(wt), `${label}/welcome: three walks and Explore freely`);
+  const w = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+  ok(w.sw <= w.iw, `${label}/welcome: no sideways scroll`);
+  await page.screenshot({ path: join(shots, `${label}-welcome.png`) });
+  await page.click("#welcome-free"); await page.waitForFunction(() => !document.getElementById("sheet").open);
+  await page.reload(); await page.waitForSelector("#view h1"); await page.waitForTimeout(150);
+  ok(!(await page.evaluate(() => document.getElementById("sheet").open)), `${label}/welcome: dismissed once, it stays dismissed`);
+  const ctx2 = await browser.newContext({ viewport, ...extra });
+  const p2 = await ctx2.newPage(); await p2.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
+  await p2.goto(page_url); await p2.waitForSelector("#sheet[open]");
+  await p2.locator('#sheet [data-act="welcome-start"][data-id="P1"]').dispatchEvent("click"); await p2.waitForFunction(() => !document.getElementById("sheet").open); await p2.waitForSelector(".coach");
+  ok(await p2.locator('.app-body[dir="rtl"]').count() === 1, `${label}/welcome: the Parent in Arabic walk opens right to left`);
+  await ctx2.close();
+  ok(errors.length === 0, `${label}/welcome: no console errors (${errors.join("|")})`);
+  await ctx.close();
+}
+
 await browser.close();
 
 if (failures.length) {

@@ -124,7 +124,7 @@ export const subjectOf = (s: State, studentId: string) => fullName(s.data.studen
 export type { AttendanceStatus, Level };
 
 // ---------------------------------------------------------------- parent messages: drafts and personal handoffs (rule 8, drafting side)
-import { renderTemplate } from "./render";
+import { renderTemplate, msgVars, isolateLatin } from "./render";
 import type { Message } from "../types";
 export const NEGATIVE_TYPES = new Set(["attendance_concern", "non_selection", "behaviour_note"]);
 export interface MessageKind { id: string; type: string; label: string; help: string; needsEdition?: boolean }
@@ -157,9 +157,10 @@ export function renderFor(s: State, m: Pick<Message, "type" | "editionId" | "var
   const sq = d.squads.find((x) => x.id === m.squadIds[0]);
   const notes = d.notes.filter((n) => n.status === "approved" && studs.some((x) => x.id === n.studentId));
   const summary = notes.length ? notes.map((n) => (lang === "ar" ? n.textAr : n.textEn)).join("\n\n") : lang === "ar" ? "لا توجد ملاحظات معتمدة بعد." : "No approved notes yet.";
-  const vars = { guardian_name: g.name, child_name: studs[0]?.given ?? "", child_names: studs.map((x) => x.given).join(lang === "ar" ? " و" : " and "), school_name: lang === "ar" ? d.school.nameAr : d.school.name, portal_link: "https://falconheights.example/family", squad_name: sq?.name ?? "", edition_name: ed?.name ?? "", event_date: ed ? ed.startsOn : "", venue: ed?.venue ?? "", progress_summary: summary, ...m.variables };
+  const vars = msgVars({ lang, guardian: g, students: studs, edition: ed, squad: sq, school: d.school, summary, extra: { ...m.variables, note_extra: "" } });
   const extra = m.variables.note_extra ? `\n\n${m.variables.note_extra}` : "";
-  return { lang, subject: renderTemplate(lang === "ar" ? t.subjectAr : t.subjectEn, vars), body: renderTemplate(lang === "ar" ? t.bodyAr : t.bodyEn, vars) + extra, guardian: g };
+  const subject = renderTemplate(lang === "ar" ? t.subjectAr : t.subjectEn, vars), body = renderTemplate(lang === "ar" ? t.bodyAr : t.bodyEn, vars) + extra;
+  return { lang, subject: lang === "ar" ? isolateLatin(subject) : subject, body: lang === "ar" ? isolateLatin(body) : body, guardian: g };
 }
 export function audience(s: State, studentIds: string[]): { guardianId: string; studentIds: string[] }[] {
   const by = new Map<string, string[]>();

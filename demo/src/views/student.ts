@@ -7,7 +7,7 @@ import { competitionRecommendations, type Recommendation } from "../logic/recomm
 import { FLAG_LABEL, factsLine } from "../logic/flags";
 import { INDEX_FORMULA, FLAG_TEXT } from "../logic/performance";
 import { hasConsent, isActive, latest } from "../logic/consent";
-import { currentSeasonId } from "../logic/access";
+import { can, currentSeasonId } from "../logic/access";
 import { competitionOf, editionById, fullName, squadsOfStudent } from "../logic/summary";
 import { currentEditions } from "../logic/flags";
 import { fmtDate, fmtRange, relDays } from "../logic/dates";
@@ -41,7 +41,7 @@ function header(c: Ctx, s: Student): Safe {
       <h1>${shown(c, s)}</h1>
       <p class="muted">${s.nameAr && !hidden(c, s) ? raw(`<span lang="ar" dir="rtl">${esc(s.nameAr)}</span> · `) : ""}Year ${s.year}${hidden(c, s) ? "" : ` · House ${s.house} · School ID ${s.misId}`}${sqs.length ? " · " + sqs.map((q) => q.name).join(", ") : " · Not in a squad"}</p>
       <div class="row mt-s">${flags.map((f) => tag(FLAG_LABEL[f.kind], f.kind === "stretch" ? "accent" : "warn", f.kind === "stretch" ? "trend" : "flag"))}
-        ${media ? tag("Media consent given", "ok", "camera") : tag("No media consent: shown under an alias in reports", "warn", "eyeOff")}</div>
+        ${media ? tag("Media consent given", "ok", "camera") : tag("No media consent: shown under an alias in reports", "warn", "eyeOff")}${can(c.me, "subject_access_export") ? btn("Subject access export", { act: "sar-export", data: { id: s.id }, ic: "download", sm: true, id: "sar-btn" }) : ""}</div>
     </div></header>`;
 }
 

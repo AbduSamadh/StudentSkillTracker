@@ -18,6 +18,7 @@ await build({
   format: "esm",
   outExtension: { ".js": ".mjs" },
   loader: { ".csv": "text" },
+  plugins: [{ name: "stub-optional", setup(b) { b.onResolve({ filter: /^(html2canvas|dompurify|canvg)$/ }, (a) => ({ path: a.path, namespace: "stub" })); b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export default undefined;", loader: "js" })); } }],
   logLevel: "warning",
 });
 const r = spawnSync(process.execPath, ["--test", "--test-reporter=spec", ...files.map((f) => join(out, f.replace(/\.ts$/, ".mjs")))], { stdio: "inherit" });

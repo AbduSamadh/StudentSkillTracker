@@ -1,9 +1,10 @@
 /** Boot, router, shell and event wiring for the STEM skills tracker working model. */
 import type { Lang, Person } from "./types";
 import { syncQueue, decideTravel } from "./logic/writes";
+import { clearUndo } from "./store";
 import { change, commit, getState, load, nowIso, person, readStudentRecord, reset, sendToOutbox, subscribe, undoLast, flushSave, nextId, unreadOutbox } from "./store";
 import { DEMO_TODAY, fmtDate, fmtFull, fmtDateTime } from "./logic/dates";
-import { canOpenStudent, isStaff, scopedStudents } from "./logic/access";
+import { can, canOpenStudent, isStaff, scopedStudents } from "./logic/access";
 import { bottomItems, inFamilyView, navFor } from "./nav";
 import { SCENARIOS, PHASE_NAME, READY_NOW, scenarioById } from "./scenarios";
 import { Safe, esc, h, join, raw } from "./ui/h";
@@ -18,7 +19,10 @@ import { templatesView } from "./views/templates";
 import { emergencyView } from "./views/emergency";
 import { listFilters, notFoundStudent, studentRows, studentsView } from "./views/students";
 import { chosenEdition, studentView, type Tab } from "./views/student";
-import { activityRows, activityView, childView, designSystem, logFilters, placeholder } from "./views/misc";
+import { childView, designSystem, placeholder } from "./views/misc";
+import { activityRows, activityView, adminActions, adminInput, budgetView, equipmentView, importsView, logFilters, settingsView, usersView } from "./views/admin";
+import { clearFiles, reportActions, reportView, reportsView } from "./views/reports";
+import { markWelcome, seenWelcome } from "./ui/welcome";
 import type { Ctx } from "./views/ctx";
 import { attendanceView } from "./views/attendance";
 import { recordView } from "./views/record";
@@ -49,11 +53,13 @@ export function parseRoute(hash: string): Route {
   if (/^squad-sq-[a-z0-9]+$/i.test(raw)) return { name: "squad", id: raw.slice(6) };
   const cm = raw.match(/^competition-(c-[a-z0-9-]+)$/i);
   if (cm) return { name: "competition", id: cm[1] };
+  const rp = raw.match(/^report-([a-z-]+)$/);
+  if (rp) return { name: "report", id: rp[1] };
   const em = raw.match(/^edition-(e-[a-z0-9-]+)$/i);
   if (em) return { name: "edition", id: em[1] };
   return { name: raw };
 }
-const STAFF_ONLY = new Set(["message", "delivery-log", "competition", "edition", "students", "student", "attendance", "record-skills", "approve-skills", "results", "squads", "squad", "flags", "competitions", "skills", "messages", "notes", "templates", "emergency", "reports", "equipment", "budget", "imports", "users", "school-setup", "activity"]);
+const STAFF_ONLY = new Set(["message", "delivery-log", "competition", "edition", "students", "student", "attendance", "record-skills", "approve-skills", "results", "squads", "squad", "flags", "competitions", "skills", "messages", "notes", "templates", "emergency", "reports", "report", "equipment", "budget", "imports", "users", "school-setup", "activity"]);
 const PORTAL_ONLY = new Set(["family", "inbox", "preferences", "child", "consents"]);
 
 function ctx(): Ctx {
@@ -113,6 +119,13 @@ function renderView(c: Ctx, r: Route): { html: Safe; route: Route } {
     case "competitions": return { html: competitionsView(c), route: r };
     case "competition": return { html: competitionView(c, r.id!), route: r };
     case "edition": return { html: editionView(c, r.id!), route: r };
+    case "reports": return { html: reportsView(c), route: r };
+    case "report": return { html: reportView(c, r.id!), route: r };
+    case "equipment": return { html: equipmentView(c), route: r };
+    case "budget": return { html: budgetView(c), route: r };
+    case "imports": return { html: can(me, "manage_imports") ? importsView(c) : placeholder(c, "home"), route: r };
+    case "users": return { html: usersView(c), route: r };
+    case "school-setup": return { html: can(me, "manage_settings") ? settingsView(c) : placeholder(c, "home"), route: r };
     default: return { html: placeholder(c, r.name), route: r };
   }
 }
@@ -142,9 +155,9 @@ function shell(c: Ctx, r: Route, view: Safe): string {
   const L = CHROME[rtl ? "ar" : "en"];
   const groups = navFor(me, d, r.name, lang, c.today);
   const bottom = bottomItems(groups);
-  const isCur = (it: { route: string; matches?: string[] }) => it.route === r.name || !!it.matches?.includes(r.name) || (r.name === "student" && it.route === "students") || (r.name === "squad" && it.route === "squads") || ((r.name === "competition" || r.name === "edition") && it.route === "competitions");
+  const isCur = (it: { route: string; matches?: string[] }) => it.route === r.name || !!it.matches?.includes(r.name) || (r.name === "student" && it.route === "students") || (r.name === "squad" && it.route === "squads") || (r.name === "report" && it.route === "reports") || ((r.name === "competition" || r.name === "edition") && it.route === "competitions");
   const pill = (it: { route: string; label: string; icon: never; count?: number; matches?: string[] }) => raw(`<a class="pill" href="#${it.route}"${isCur(it) ? ' aria-current="page"' : ""}>${icon(it.icon, 17).v}<span>${esc(it.label)}</span>${it.count ? `<span class="count" aria-label="${it.count} waiting">${it.count}</span>` : ""}</a>`);
-  const nav = groups.map((g) => h`<div class="nav-group" role="group" ${g.label ? raw(`aria-label="${esc(g.label)}"`) : ""}>${g.label ? h`<span class="nl" aria-hidden="true">${g.label}</span>` : ""}<div class="pills">${g.items.map((it) => pill(it as never))}</div></div>`);
+  const nav = groups.filter((g) => g.items.length).map((g) => h`<div class="nav-group" role="group" ${g.label ? raw(`aria-label="${esc(g.label)}"`) : ""}>${g.label ? h`<span class="nl" aria-hidden="true">${g.label}</span>` : ""}<div class="pills">${g.items.map((it) => pill(it as never))}</div></div>`);
   const narrow = window.innerWidth < 600;
   const personOpts = d.people.map((p) => `<option value="${p.id}"${p.id === me.id ? " selected" : ""}>${esc(narrow ? p.name.replace(/^Dr /, "").split(" ")[0] : p.name)} · ${esc(narrow ? (ROLE_SHORT[p.id] ?? p.roleLabel).split(/[ ,]/)[0] : (ROLE_SHORT[p.id] ?? p.roleLabel))}</option>`).join("");
   const unread = unreadOutbox(s);
@@ -152,6 +165,7 @@ function shell(c: Ctx, r: Route, view: Safe): string {
   const offline = s.ui.noSignal;
   const status = offline ? (waiting ? `Saved on this device — ${waiting} waiting to sync` : "No signal: saving on this device") : L.saved;
   const sizeCh = bottom.items;
+  const showBottom = sizeCh.length > 1 || bottom.menu;
   return `
   <div class="chrome" ${rtl ? 'dir="rtl" lang="ar"' : ""}>
   <div class="demobar gutter"><div class="wrap"><span class="demo-long"><strong>${L.note}</strong> ${L.note2} ${L.demoDate}</span><span class="demo-short">${L.short}</span><button type="button" class="btn ghost sm demo-i" data-act="demo-info" aria-label="${L.info}">${icon("info", 16).v}</button>
@@ -164,7 +178,7 @@ function shell(c: Ctx, r: Route, view: Safe): string {
       <span class="desk-tools">${btn(L.scenarios, { act: "open-scenarios", ic: "list", id: "btn-scenarios" }).v}
       <button type="button" class="btn" data-act="open-outbox" id="btn-outbox">${icon("mail", 16).v}<span>${L.outbox}</span>${unread ? `<span class="count" aria-label="${unread} unread">${unread}</span>` : ""}</button>
       ${btn(L.reset, { act: "ask-reset", ic: "reset", id: "btn-reset" }).v}</span>
-      <button type="button" class="btn phone-demo" data-act="open-demo" id="btn-demo">${icon("list", 16).v}<span>${L.demo}</span>${unread ? `<span class="count" aria-label="${unread} unread">${unread}</span>` : ""}</button>
+      <button type="button" class="btn phone-demo" data-act="open-demo" id="btn-demo">${icon("list", 16).v}<span>${L.demo}</span></button>
     </div></div></header>
   ${offline ? `<div class="offline-banner gutter" role="status"><div class="wrap">You are offline. Capture still works: changes are kept on this device and sync when the signal is back.</div></div>` : ""}
   ${coachHtml(s) instanceof Safe ? (coachHtml(s) as Safe).v : coachHtml(s)}
@@ -173,7 +187,8 @@ function shell(c: Ctx, r: Route, view: Safe): string {
     <nav class="nav" aria-label="Main"><div class="nav-groups">${join(nav).v}</div></nav>
     <div class="col">${portalMode ? `<div class="chips lang-row" role="group" aria-label="Language" style="margin-bottom:12px"><button type="button" class="chip plain" data-act="lang" data-lang="en" aria-pressed="${lang === "en"}" lang="en">English</button><button type="button" class="chip plain" data-act="lang" data-lang="ar" aria-pressed="${lang === "ar"}" lang="ar">العربية</button></div>` : ""}<main id="view" class="app-main" tabindex="-1">${view.v}</main>
     <footer class="foot">${esc(rtl ? d.school.nameAr : d.school.name)} · ${L.code} ${esc(d.school.code)} · ${L.season} ${esc(d.seasons[d.seasons.length - 1].name)} · ${L.foot}</footer></div></div>
-    <nav class="bottombar" aria-label="Quick links"><ul>${sizeCh.map((it) => `<li><a href="#${it.route}"${isCur(it) ? ' aria-current="page"' : ""}>${icon(it.icon, 22).v}<span>${esc(shortLabel(it.label))}</span>${it.count ? `<span class="count" aria-label="${it.count} waiting">${it.count}</span>` : ""}</a></li>`).join("")}${bottom.menu ? `<li><button type="button" data-act="open-menu" aria-haspopup="dialog">${icon("menu", 22).v}<span>${esc(t(lang, "nav.menu"))}</span></button></li>` : ""}</ul></nav>
+    ${showBottom ? "" : '<style>@media (max-width:860px){.app-main{padding-bottom:24px!important}}</style>'}
+    <nav class="bottombar" aria-label="Quick links"${showBottom ? "" : " hidden"}><ul>${sizeCh.map((it) => `<li><a href="#${it.route}"${isCur(it) ? ' aria-current="page"' : ""}>${icon(it.icon, 22).v}<span>${esc(shortLabel(it.label))}</span>${it.count ? `<span class="count" aria-label="${it.count} waiting">${it.count}</span>` : ""}</a></li>`).join("")}${bottom.menu ? `<li><button type="button" data-act="open-menu" aria-haspopup="dialog">${icon("menu", 22).v}<span>${esc(t(lang, "nav.menu"))}</span></button></li>` : ""}</ul></nav>
   </div>`;
 }
 const SHORT: Record<string, string> = { "Take attendance": "Attendance", "Record skills": "Skills", "Approve skills": "Approve", "Competition results": "Results", "Students to check on": "To check", "Parent messages": "Messages", "Progress notes": "Notes", "Message templates": "Templates", "Emergency message": "Emergency", "School settings": "Settings", "Users and roles": "Users", "Import students": "Import", "Activity log": "Activity", "Contact preferences": "Preferences", "Parent view": "Family" };
@@ -210,6 +225,8 @@ function openSheet(title: string, body: Safe | string, id?: string) {
 const closeSheet = () => { const dlg = $<HTMLDialogElement>("#sheet"); if (dlg.open) dlg.close(); };
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
+/** A toast belongs to the person who did the thing. Switching person or scenario step clears it, and its Undo. */
+export function clearToast() { clearTimeout(toastTimer); const el = document.getElementById("toast"); if (el) { el.hidden = true; el.innerHTML = ""; } clearUndo(); }
 export function toast(msg: string, o: { undo?: boolean } = {}) {
   const el = $("#toast");
   el.innerHTML = `<span>${esc(msg)}</span>${o.undo ? `<button type="button" class="btn" data-act="undo">Undo</button>` : ""}`;
@@ -222,8 +239,20 @@ function scenariosSheet() {
   const s = getState();
   const groups = ["Teacher", "Programme admin", "School leader", "Parent", "Student"] as const;
   const body = h`<p class="muted">Pick a scenario and Start. It switches to the right person, opens the right page and shows the steps along the top. Ticks are remembered in this browser.</p>
-    ${groups.map((g) => h`<section class="scn-group" aria-label="${g}"><h3>${g}</h3>${SCENARIOS.filter((x) => x.group === g).map((x) => h`<div class="scn${s.ui.ticks[x.id] ? " done" : ""}"><span class="sid">${x.id}</span><div class="sb"><strong>${x.title}</strong><span>${x.blurb}</span><span class="row mt-s">${READY_NOW.has(x.id) ? tag("Ready to walk", "ok", "circleCheck") : tag(`Opens in the ${PHASE_NAME[x.phase].toLowerCase()}`, "outline", "hourglass")}${s.ui.ticks[x.id] ? tag("Done", "ok", "check") : ""}</span></div>${btn("Start", { act: "start-scn", data: { id: x.id }, kind: READY_NOW.has(x.id) ? "primary" : "", ic: "play", sm: true })}</div>`)}</section>`)}`;
+    ${groups.map((g) => h`<section class="scn-group" aria-label="${g}"><h3>${g}</h3>${SCENARIOS.filter((x) => x.group === g).map((x) => h`<div class="scn${s.ui.ticks[x.id] ? " done" : ""}"><span class="sid">${x.id}</span><div class="sb"><strong>${x.title}</strong><span>${x.blurb}</span><span class="row mt-s">${tag(`${x.steps.length} steps`, "outline", "list")}${s.ui.ticks[x.id] ? tag("Done", "ok", "check") : ""}</span></div>${btn("Start", { act: "start-scn", data: { id: x.id }, kind: "primary", ic: "play", sm: true })}</div>`)}</section>`)}`;
   openSheet("Scenarios", body);
+}
+
+const WALKS: { id: string; title: string; time: string; line: string }[] = [
+  { id: "T1", title: "A teacher", time: "About 3 minutes", line: "Start Sara's day: what needs attention, who is ready for the next event, and why." },
+  { id: "L1", title: "The school leader", time: "About 2 minutes", line: "The six numbers, each with its base, and what is held back to protect small groups." },
+  { id: "P1", title: "A parent, in Arabic", time: "About 2 minutes", line: "See the portal the way Mariam Al Falasi does: right to left, in her language." },
+];
+function welcomeSheet() {
+  markWelcome();
+  openSheet("Who do you want to be?", h`<p class="muted">This is a working model of the STEM skills tracker, with sample data for a made-up school. Pick a short walk, or look around yourself. You can open all 31 walks later from Scenarios.</p>
+    <ul class="walks">${WALKS.map((w) => h`<li><button type="button" class="walk" data-act="welcome-start" data-id="${w.id}"><span class="walk-t"><strong>${w.title}</strong><span class="tag outline">${w.time}</span></span><span class="small muted">${w.line}</span></button></li>`)}</ul>
+    <div class="row mt">${btn("Explore freely", { act: "close-sheet", ic: "arrowRight", id: "welcome-free" })}</div>`, "welcome");
 }
 
 function outboxSheet() {
@@ -279,6 +308,7 @@ function selfAssessSheet() {
 
 // ------------------------------------------------------------------------------------------ actions
 function setPersona(id: string, hash = "home") {
+  clearToast();
   const s = getState();
   const p = s.data.people.find((x) => x.id === id)!;
   s.ui.personId = id;
@@ -289,6 +319,7 @@ function setPersona(id: string, hash = "home") {
 }
 
 function startScenario(id: string) {
+  clearToast();
   const sc = scenarioById(id)!;
   const s = getState();
   s.ui.scenario = id;
@@ -313,9 +344,10 @@ function demoSheet() {
 
 const actions: Record<string, (el: HTMLElement) => void> = {
   "open-demo": demoSheet,
+  "welcome-start": (el) => startScenario(el.dataset.id!),
   "demo-info": () => openSheet("About this demo", h`<p><strong>Working model with sample data.</strong> Everything stays in this browser.</p><p>Demo date: Tue 15 Dec 2026. A fictional school, Falcon Heights Academy. Messages are shown in the Outbox instead of being sent. Reset demo puts everything back.</p>`),
   "coach-toggle": () => { const s = getState(); s.ui.coachOpen = !s.ui.coachOpen; commit(); render(); },
-  "scn-step": () => { const s = getState(); const sc = s.ui.scenario ? scenarioById(s.ui.scenario) : undefined; if (sc) s.ui.step = Math.min((s.ui.step ?? 0) + 1, sc.steps.length - 1); commit(); render(); },
+  "scn-step": () => { clearToast(); const s = getState(); const sc = s.ui.scenario ? scenarioById(s.ui.scenario) : undefined; if (sc) s.ui.step = Math.min((s.ui.step ?? 0) + 1, sc.steps.length - 1); commit(); render(); },
   "sync-now": () => { const r = syncQueue(getState()); commit(); closeSheet(); render(); toast(r.applied ? `Synced ${r.applied} change${r.applied === 1 ? "" : "s"}, in the order they were saved.` : "Nothing was waiting."); },
   "close-sheet": closeSheet,
   "open-scenarios": scenariosSheet,
@@ -323,13 +355,13 @@ const actions: Record<string, (el: HTMLElement) => void> = {
   "open-menu": menuSheet,
   "ask-reset": resetSheet,
   "nav-close": closeSheet,
-  "do-reset": () => { closeSheet(); reset(); lastStudentRead = null; for (const k of Object.keys(chosenEdition)) delete chosenEdition[k]; location.hash = "#home"; render(); toast("The demo is back to its starting data."); },
-  undo: () => { const l = undoLast(); $("#toast").hidden = true; render(); if (l) toast(`Undone: ${l}`); },
+  "do-reset": () => { closeSheet(); reset(); clearFiles(); lastStudentRead = null; for (const k of Object.keys(chosenEdition)) delete chosenEdition[k]; location.hash = "#home"; render(); toast("The demo is back to its starting data."); },
+  undo: () => { const l = undoLast(); $("#toast").hidden = true; render(); if (l) toast(`Undone: ${l}`); else toast("There is nothing of yours to undo."); },
   lang: (el) => { getState().ui.lang = el.dataset.lang as Lang; commit(); render(); },
   "start-scn": (el) => startScenario(el.dataset.id!),
-  "scn-done": () => { const s = getState(); if (s.ui.scenario) s.ui.ticks[s.ui.scenario] = true; s.ui.scenario = undefined; commit(); render(); toast("Scenario marked as done."); },
+  "scn-done": () => { clearToast(); const s = getState(); if (s.ui.scenario) s.ui.ticks[s.ui.scenario] = true; s.ui.scenario = undefined; commit(); render(); toast("Scenario marked as done."); },
   "scn-close": () => { const s = getState(); s.ui.scenario = undefined; commit(); render(); },
-  "scn-next": () => { const s = getState(); const i = SCENARIOS.findIndex((x) => x.id === s.ui.scenario); if (s.ui.scenario) s.ui.ticks[s.ui.scenario] = true; const nx = SCENARIOS[(i + 1) % SCENARIOS.length]; startScenario(nx.id); },
+  "scn-next": () => { clearToast(); const s = getState(); const i = SCENARIOS.findIndex((x) => x.id === s.ui.scenario); if (s.ui.scenario) s.ui.ticks[s.ui.scenario] = true; const nx = SCENARIOS[(i + 1) % SCENARIOS.length]; startScenario(nx.id); },
   "pick-edition": (el) => { chosenEdition[el.dataset.student!] = el.dataset.edition!; render(); const b = document.querySelector(`[data-act="pick-edition"][data-edition="${el.dataset.edition}"]`) as HTMLElement | null; b?.focus(); },
   "open-consent": (el) => consentSheet(el.dataset.id!),
   "consent-yes": (el) => decideConsent(el.dataset.id!, true),
@@ -341,7 +373,7 @@ const actions: Record<string, (el: HTMLElement) => void> = {
 };
 
 const deps = { render: (o?: { top?: boolean }) => render(o), toast: (m: string, o?: { undo?: boolean }) => toast(m, o), openSheet: (t: string, b: Safe | string) => openSheet(t, b), closeSheet: () => closeSheet(), ctx: () => ctx() };
-Object.assign(actions, teacherActions(deps));
+Object.assign(actions, teacherActions(deps), adminActions(deps), reportActions(deps));
 
 function decideConsent(id: string, yes: boolean) {
   const s = getState();
@@ -386,6 +418,7 @@ function wire() {
   });
   document.addEventListener("change", (e) => {
     const el = e.target as HTMLElement;
+    if ((el as HTMLElement).dataset?.input && adminInput(el as HTMLInputElement, deps, (el as HTMLElement).dataset.input!, true)) return;
     if ((el as HTMLElement).dataset?.input === "pref") { portalInput(el as HTMLInputElement, deps); return; }
     if ((el as HTMLElement).dataset?.input === "reqedit") { teacherInput(el as HTMLInputElement, deps, "reqedit", true); return; }
     if (el.id === "who") { const id = (el as HTMLSelectElement).value; setPersona(id); return; }
@@ -400,11 +433,13 @@ function wire() {
     const kind = el.dataset?.input;
     if (!kind) return;
     const c = ctx();
+    if (adminInput(el, deps, kind, false)) return;
     if (teacherInput(el, deps, kind, false)) return;
     if (kind === "students") { (listFilters as Record<string, string>)[el.dataset.key!] = el.value; $("#student-rows").innerHTML = studentRows(c).v; }
     if (kind === "dlog") { (dl() as Record<string, string>)[el.dataset.key!] = el.value; $("#dl-rows").innerHTML = deliveryLogRows(c).v; return; }
     if (kind === "log") { (logFilters as Record<string, string>)[el.dataset.key!] = el.value; $("#log-rows").innerHTML = activityRows(c).v; }
   });
+  document.addEventListener("rerender", () => render());
   window.addEventListener("hashchange", () => { render({ top: true }); const v = document.getElementById("view"); v?.focus({ preventScroll: true }); });
   let wasNarrow = window.innerWidth < 600;
   window.addEventListener("resize", () => { const n = window.innerWidth < 600; if (n !== wasNarrow) { wasNarrow = n; render(); } });
@@ -417,6 +452,7 @@ function boot() {
   load();
   wire();
   render();
+  if (!seenWelcome() && !/^#.+/.test(location.hash)) welcomeSheet();
   void isStaff; void scopedStudents; void notice; void empty; void LEVEL_NAMES;
 }
 boot();

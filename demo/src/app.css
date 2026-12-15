@@ -425,3 +425,26 @@ mark.q { background: var(--spark-soft); color: var(--spark-ink); border-radius: 
 .list .li-main { min-width: min(100%, 200px); }
 .list.flush > li { flex-wrap: nowrap; }
 .list > li > .tap { flex: none; }
+
+/* never clip the sidebar: it scrolls with the page */
+.nav { position: static; max-height: none; overflow: visible; }
+.pill { min-height: 38px; }
+.fam-cell { min-width: 11rem; }
+.fam-cell .small { white-space: nowrap; }
+
+/* ---- phase 4 */
+.walks{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.walk{width:100%;text-align:start;display:flex;flex-direction:column;gap:6px;padding:14px 16px;min-height:44px;background:var(--surface);border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;cursor:pointer}
+.walk:hover{border-color:var(--accent);background:var(--accent-soft)}
+.walk:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.walk-t{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.setting{padding-bottom:14px;border-bottom:1px solid var(--line)}
+.setting:last-child{border-bottom:0}
+.setting input[type=number]{max-width:9rem}
+.err{color:var(--bad);margin:4px 0 0;font-weight:500}
+.neg{color:var(--bad);font-weight:600}
+.opt.off{opacity:.7}
+.sar-pre{max-height:260px;overflow:auto;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:.78rem;white-space:pre-wrap;word-break:break-word}
+.plain-list{margin:8px 0 0;padding-inline-start:20px}
+.plain-list li{padding:2px 0}
+.panel h1.msg-h{font-size:1.25rem;line-height:1.3;margin:4px 0 0}
